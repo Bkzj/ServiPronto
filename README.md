@@ -29,22 +29,95 @@ No hace falta responder más tandas para comenzar las especificaciones por funci
 - Administración, revisión de casos y métricas desde la beta.
 - Flutter + Dart como base móvil compartida, condicionado a validar las integraciones necesarias; NestJS + TypeScript para el backend propio, con Python como alternativa si surge una razón concreta. PostgreSQL autoadministrado y acceso a una Mac. Railway es la preferencia inicial de alojamiento. La instrucción actual prioriza calidad y mantenibilidad sin limitar este análisis al presupuesto histórico de US$5/mes; no autoriza gastos. Ver [decisiones técnicas](docs/DECISIONES.md#decisiones-de-stack).
 
-## Ejecutar la base local
+## Instalación local para desarrollo y Codex
 
-1. Copiar `.env.example` como `.env` y completar valores locales. No versionar ese archivo.
-2. Ejecutar `docker compose up --build -d`.
-3. Abrir [el panel local](http://localhost:5173). Las credenciales sembradas se toman de `SEED_ADMIN_EMAIL` y `SEED_ADMIN_PASSWORD`.
-4. Consultar [la documentación local de la API](http://localhost:3000/api/docs).
+Desde un clon nuevo, ejecutá los bloques en orden. Docker levanta PostgreSQL, la API NestJS y el panel React. La app Flutter corre en el emulador del equipo. Los ejemplos usan PowerShell 7.
 
-El panel conserva la sesión únicamente en memoria: al recargar vuelve a pedir acceso. La semilla es idempotente y almacena la contraseña con hash. Para verificar el código web y API usar `npm run check`. Para Flutter, entrar a `apps/mobile` y ejecutar `flutter analyze`, `flutter test` y, cuando corresponda, `flutter build apk --debug`.
+### 1. Preparar el entorno
 
-Los contenedores son `postgres`, `api` y `admin`. `docker compose down` los detiene sin borrar la base. No usar `docker compose down -v` salvo que se quiera eliminar explícitamente el volumen local de PostgreSQL.
+Instalá Git y Docker con Compose. Para probar Android, necesitás también Flutter (probado con 3.38.1 y Dart 3.10), Android SDK y un dispositivo virtual creado en Android Studio. En Windows iniciá Docker Desktop con contenedores Linux.
+
+```powershell
+git clone https://github.com/Bkzj/ServiPronto.git
+Set-Location ServiPronto
+docker info --format '{{.ServerVersion}}'
+```
+
+Si Codex ya tiene abierto el repositorio, empezá en su raíz. Este bloque crea el archivo local de configuración solo cuando falta. Genera claves distintas para cada instalación y habilita los logs del código de prueba.
+
+```powershell
+if (!(Test-Path -LiteralPath .env)) {
+    function New-LocalSecret {
+        [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
+    }
+    $config = Get-Content -Raw .env.example
+    $config = $config.Replace('change-this-local-password', (New-LocalSecret))
+    $config = $config.Replace('replace-with-at-least-32-random-characters', (New-LocalSecret))
+    $config = $config.Replace('replace-with-a-strong-local-password', (New-LocalSecret))
+    Set-Content -LiteralPath .env -Value $config -Encoding utf8
+}
+```
+
+### 2. Levantar API, base y panel
+
+```powershell
+docker compose up --build -d --wait
+docker compose ps
+Invoke-RestMethod http://localhost:3000/api/v1/health/ready
+```
+
+El primer arranque instala dependencias, aplica migraciones y carga el administrador y once categorías iniciales. Abrí el [panel](http://localhost:5173) con los valores de `SEED_ADMIN_EMAIL` y `SEED_ADMIN_PASSWORD` del archivo local. Los contratos HTTP están en [Swagger](http://localhost:3000/api/docs). Para ver categorías en una base nueva, habilitá las que quieras probar mediante la API administrativa (`GET /api/v1/admin/categories` y `PATCH /api/v1/admin/categories/{id}/availability` con `{"enabled":true}` y token administrativo).
+
+### 3. Abrir la app Android
+
+```powershell
+Set-Location apps/mobile
+flutter doctor
+flutter pub get
+flutter emulators
+# Si no hay un emulador en ejecución, reemplazá ID_AVD por uno de la lista.
+flutter emulators --launch ID_AVD
+flutter devices
+# Usá el ID que muestre flutter devices.
+flutter run -d emulator-5554
+```
+
+Android Emulator llega a la API del equipo mediante `http://10.0.2.2:3000/api/v1`, valor predeterminado del proyecto. En un simulador iOS sobre macOS, ejecutá `flutter run -d ID_SIMULADOR --dart-define=API_BASE_URL=http://127.0.0.1:3000/api/v1`.
+
+### 4. Entrar por primera vez
+
+En la app, elegí **Otro método → Crear cuenta → Crear cuenta de cliente**, cargá un correo y celular de prueba en formato internacional y elegí una contraseña de 12 a 128 caracteres. Pedí el código. Desde la raíz del repositorio, consultá el último mensaje de verificación de tu prueba:
+
+```powershell
+docker compose logs --since 5m api | Select-String 'Código local de verificación' | Select-Object -Last 1
+```
+
+Ingresá el código de seis dígitos en la app. Este adaptador de desarrollo escribe en el log con `PHONE_VERIFICATION_LOCAL_ENABLED=true` y `LOG_LEVEL=debug`. Las cuentas móviles se crean en la base de cada instalación. Google, Apple y Facebook requieren [configurar el acceso social](docs/ACCESO_SOCIAL.md).
+
+### 5. Verificar y detener
+
+Desde `apps/mobile`, ejecutá `flutter analyze` y `flutter test`. Para validar API y panel fuera de Docker, desde la raíz usá Node 24.15 o superior y npm 11.6 o superior:
+
+```powershell
+npm ci
+docker compose -f docker-compose.test.yml up -d --wait
+$env:DATABASE_URL = "postgresql://test_runner:disposable_test_only@127.0.0.1:55439/servipronto_isolated_test"
+$env:SEED_ADMIN_EMAIL = "admin@example.test"
+$env:SEED_ADMIN_PASSWORD = "local-fixture-only"
+npm run db:generate --workspace @servipronto/api
+npm run db:deploy --workspace @servipronto/api
+npm run check
+Remove-Item Env:DATABASE_URL, Env:SEED_ADMIN_EMAIL, Env:SEED_ADMIN_PASSWORD
+docker compose -f docker-compose.test.yml down
+```
+
+Para diagnosticar un arranque, usá `docker compose logs --tail 100 api admin postgres`. Para detener los servicios conservando los datos, ejecutá `docker compose down` desde la raíz.
 
 ## Uso de GitHub Spec Kit
 
 El fundador eligió [GitHub Spec Kit](https://github.com/github/spec-kit) como metodología. La documentación presente prepara su etapa de principios y definición. La hoja de ruta sigue la convención de un [mapa de especificaciones](https://github.com/github/spec-kit/blob/main/docs/concepts/spec-of-specs.md).
 
-La CLI oficial de Spec Kit 1.0.6 está instalada y su estructura fue inicializada preservando la constitución y la documentación. Git fue inicializado localmente en la rama `main`; no se creó repositorio remoto, no se hizo publicación y no se contrató infraestructura. Las primeras especificaciones ejecutadas son [001-development-foundation](specs/001-development-foundation/spec.md) y [002-modular-product-base](specs/002-modular-product-base/spec.md).
+La CLI oficial de Spec Kit 1.0.6 está instalada y su estructura fue inicializada preservando la constitución y la documentación. El repositorio de desarrollo es [Bkzj/ServiPronto](https://github.com/Bkzj/ServiPronto) y la rama principal es `main`. Las primeras especificaciones ejecutadas son [001-development-foundation](specs/001-development-foundation/spec.md) y [002-modular-product-base](specs/002-modular-product-base/spec.md).
 
 El flujo posterior será principios → especificación acotada → aclaraciones necesarias → plan → tareas → análisis → implementación y verificación. El fundador no quiere aprobar cada documento ni cada paso rutinario.
 

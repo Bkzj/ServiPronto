@@ -1,170 +1,127 @@
 import 'package:flutter/material.dart';
 
+import 'category_tiles.dart';
+import 'home_sponsors.dart';
+import 'weekly_professionals.dart';
+
 class HomeTab extends StatelessWidget {
   const HomeTab({
     super.key,
     required this.onExplore,
-    required this.onAskJorge,
+    this.categories = sampleCategories,
     required this.onOpenNotifications,
   });
 
   final ValueChanged<String> onExplore;
-  final VoidCallback onAskJorge;
+  final List<SampleCategory> categories;
   final VoidCallback onOpenNotifications;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final titleStyle = theme.textTheme.headlineSmall?.copyWith(
+      fontWeight: FontWeight.w900,
+      letterSpacing: -0.8,
+    );
 
-    return Semantics(
-      label: 'Inicio',
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 24, 20, 32),
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Semantics(
-                  header: true,
-                  child: Text(
-                    'Inicio',
-                    style: theme.textTheme.headlineMedium?.copyWith(
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                ),
-              ),
-              IconButton(
-                onPressed: onOpenNotifications,
-                tooltip: 'Ver avisos',
-                icon: const Icon(Icons.notifications_none_rounded),
-              ),
-            ],
-          ),
-          const SizedBox(height: 24),
-          Text(
-            '¿Qué necesitás resolver?',
-            style: theme.textTheme.titleLarge?.copyWith(
-              fontWeight: FontWeight.w800,
-            ),
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            textInputAction: TextInputAction.search,
-            onSubmitted: onExplore,
-            decoration: const InputDecoration(
-              hintText: 'Buscá un servicio',
-              prefixIcon: Icon(Icons.search_rounded),
-            ),
-          ),
-          const SizedBox(height: 20),
-          Container(
-            padding: const EdgeInsets.all(20),
-            decoration: ShapeDecoration(
-              color: colors.primaryContainer,
-              shape: ContinuousRectangleBorder(
-                borderRadius: BorderRadius.circular(34),
-              ),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 780),
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(20, 18, 20, 32),
+          children: [
+            Row(
               children: [
-                Text(
-                  'Novedades de ServiPronto',
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    color: colors.onPrimaryContainer,
-                    fontWeight: FontWeight.w800,
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Semantics(
+                        header: true,
+                        child: Text.rich(
+                          TextSpan(
+                            children: [
+                              TextSpan(
+                                text: 'Servi',
+                                style: TextStyle(color: colors.primary),
+                              ),
+                              TextSpan(
+                                text: 'Pronto',
+                                style: TextStyle(color: colors.secondary),
+                              ),
+                            ],
+                          ),
+                          style: theme.textTheme.headlineMedium?.copyWith(
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: -1.6,
+                            height: 1.1,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Row(
+                        children: [
+                          Icon(
+                            Icons.location_on_rounded,
+                            size: 14,
+                            color: colors.primary,
+                          ),
+                          const SizedBox(width: 4),
+                          Flexible(
+                            child: Text(
+                              'Tandil',
+                              style: theme.textTheme.labelLarge,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
                   ),
                 ),
-                const SizedBox(height: 6),
-                Text(
-                  'Encontrá una categoría o pedile una mano a Jorge.',
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: colors.onPrimaryContainer,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Semantics(
-                  label: 'Pedir ayuda a Jorge',
-                  button: true,
-                  child: ExcludeSemantics(
-                    child: TextButton.icon(
-                      onPressed: onAskJorge,
-                      icon: const Icon(Icons.auto_awesome_rounded),
-                      label: const Text('Hablar con Jorge'),
-                    ),
-                  ),
+                IconButton.filledTonal(
+                  onPressed: onOpenNotifications,
+                  tooltip: 'Ver avisos',
+                  icon: const Icon(Icons.notifications_none_rounded),
                 ),
               ],
             ),
-          ),
-          const SizedBox(height: 28),
-          Text(
-            'Servicios destacados',
-            style: theme.textTheme.titleLarge?.copyWith(
-              fontWeight: FontWeight.w800,
-            ),
-          ),
-          const SizedBox(height: 10),
-          for (final service in const ['Plomería', 'Limpieza', 'Electricidad'])
-            _FeaturedService(
-              name: service,
-              onTap: () => onExplore(service),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-class _FeaturedService extends StatelessWidget {
-  const _FeaturedService({required this.name, required this.onTap});
-
-  final String name;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-
-    return Padding(
-      padding: const EdgeInsets.only(top: 8),
-      child: Material(
-        color: colors.surfaceContainerHighest,
-        shape: ContinuousRectangleBorder(
-          borderRadius: BorderRadius.circular(28),
-        ),
-        child: InkWell(
-          onTap: onTap,
-          customBorder: ContinuousRectangleBorder(
-            borderRadius: BorderRadius.circular(28),
-          ),
-          child: Semantics(
-            button: true,
-            label: 'Explorar $name',
-            child: SizedBox(
-              height: 64,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: Row(
-                  children: [
-                    Icon(Icons.pets_rounded, color: colors.secondary),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        name,
-                        style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                    const Icon(Icons.arrow_forward_rounded),
-                  ],
-                ),
+            const SizedBox(height: 20),
+            TextField(
+              textInputAction: TextInputAction.search,
+              onSubmitted: onExplore,
+              decoration: const InputDecoration(
+                hintText: 'Buscá un servicio',
+                prefixIcon: Icon(Icons.search_rounded),
               ),
             ),
-          ),
+            const SizedBox(height: 16),
+            const HomeSponsors(),
+            const SizedBox(height: 18),
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Semantics(
+                  header: true,
+                  child: Text('Categorías', style: titleStyle),
+                ),
+                TextButton(
+                  onPressed: () => onExplore(''),
+                  child: const Text('Ver más'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            if (categories.isEmpty)
+              const Text('Todavía no hay servicios habilitados en Tandil.'),
+            CategoryBannerList(
+              categories: categories.take(4),
+              onSelected: (category) => onExplore(category.name),
+            ),
+            const SizedBox(height: 28),
+            const WeeklyProfessionals(),
+          ],
         ),
       ),
     );

@@ -1,6 +1,14 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, PickType } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
-import { IsEmail, IsString, IsUUID, Matches, MaxLength, MinLength } from 'class-validator';
+import { IsEmail, IsIn, IsOptional, IsString, IsUUID, Matches, MaxLength, MinLength } from 'class-validator';
+
+export class SocialLoginDto {
+  @ApiProperty({ writeOnly: true, maxLength: 16384 })
+  @IsString()
+  @MinLength(1)
+  @MaxLength(16384)
+  idToken!: string;
+}
 
 export class AppLoginDto {
   @ApiProperty({ example: 'cliente@servipronto.test', format: 'email', maxLength: 254 })
@@ -17,10 +25,23 @@ export class AppLoginDto {
 }
 
 export class AppRegistrationDto extends AppLoginDto {
+  @ApiProperty({ required: false, enum: ['CLIENT', 'PROVIDER'] })
+  @IsOptional() @IsIn(['CLIENT', 'PROVIDER'])
+  accountType?: 'CLIENT' | 'PROVIDER';
   @ApiProperty({ example: '+5492494000000', description: 'Teléfono en formato E.164', pattern: '^\\+[1-9]\\d{7,14}$' })
   @IsString()
   @Matches(/^\+[1-9]\d{7,14}$/)
   phone!: string;
+}
+
+export class PhoneLoginDto extends PickType(AppRegistrationDto, ['phone', 'password'] as const) {}
+
+export class SocialRegistrationDto extends SocialLoginDto {
+  @IsString() @Matches(/^\+[1-9]\d{7,14}$/)
+  phone!: string;
+
+  @IsIn(['CLIENT', 'PROVIDER'])
+  accountType!: 'CLIENT' | 'PROVIDER';
 }
 
 export class AppVerificationDto {

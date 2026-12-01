@@ -2,8 +2,10 @@ import { HttpStatus } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import request from 'supertest';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RoleOnboardingFixture, clientPhone, registrationPhone, secret } from './support/role-onboarding.fixture.js';
+
+import { SocialIdentityVerifier } from '../src/app-auth/social-identity.verifier.js';
 
 const email = 'cliente@servipronto.test';
 const password = 'Clave-contract-2026!';
@@ -80,6 +82,7 @@ describe('Acceso telefónico de aplicación', () => {
   it('inicia un registro pendiente sin emitir sesión ni revelar datos sensibles', async () => {
     const response = await register();
     expect(response.status).toBe(HttpStatus.CREATED);
+    expect(response.headers['cache-control']).toBe('no-store');
     expect(response.body).toEqual({ challengeId: expect.any(String), expiresAt: expect.any(String) });
     expect(response.body).not.toHaveProperty('accessToken');
     expectNoSecret(response.body);
@@ -87,11 +90,32 @@ describe('Acceso telefónico de aplicación', () => {
     expect(fixture.database.identityCount()).toBe(2); // Incluye la identidad activa del fixture.
   });
 
-  it('publica en OpenAPI solo los cuatro contratos de acceso y sus respuestas', () => {
+  it('completa el alta social y luego ingresa con el mismo correo verificado', async () => {
+    const check = vi.spyOn(fixture.app.get(SocialIdentityVerifier), 'verifiedEmail').mockResolvedValue(email);
+    try {
+      const social = () => api().post('/api/v1/app-auth/social-login').send({ idToken: 'fixture' });
+      expect((await social()).body).toEqual({ registrationRequired: true });
+      const pending = await api().post('/api/v1/app-auth/social-register').send({
+        idToken: 'fixture', phone: registrationPhone, accountType: 'CLIENT',
+      }).expect(201);
+      expect(pending.body.accessToken).toBeUndefined();
+      expect((await verifyRegistration(pending.body.challengeId, fixture.deliveries[0].code)).status).toBe(200);
+      const next = await social().expect(200);
+      expect(next.body.challengeId).toBeTruthy();
+      await api().post('/api/v1/app-auth/verify-login').send({
+        challengeId: next.body.challengeId, code: fixture.deliveries[1].code,
+      }).expect(200);
+    } finally {
+      check.mockRestore();
+    }
+  });
+
+  it('publica en OpenAPI los contratos de acceso y sus respuestas', () => {
     const document = SwaggerModule.createDocument(fixture.app, new DocumentBuilder().setTitle('Contrato').setVersion('1').build());
     const paths = Object.keys(document.paths).filter((path) => path.startsWith('/api/v1/app-auth/')).sort();
     expect(paths).toEqual([
-      '/api/v1/app-auth/login', '/api/v1/app-auth/register',
+      '/api/v1/app-auth/login', '/api/v1/app-auth/login-phone', '/api/v1/app-auth/register',
+      '/api/v1/app-auth/social-login', '/api/v1/app-auth/social-register',
       '/api/v1/app-auth/verify-login', '/api/v1/app-auth/verify-registration',
     ]);
     expect(document.paths['/api/v1/app-auth/register'].post?.responses?.['201'])

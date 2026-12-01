@@ -1,9 +1,13 @@
 import 'package:flutter/material.dart';
+import 'work_detail_sheet.dart';
+import 'activity_models.dart';
 
 /// Agenda local de demostración. Su contenido no representa una reserva,
 /// disponibilidad ni una modificación real de un servicio.
 class SchedulePreview extends StatelessWidget {
-  const SchedulePreview({super.key});
+  const SchedulePreview({super.key, required this.work});
+
+  final ActivityWorkSample work;
 
   @override
   Widget build(BuildContext context) {
@@ -12,7 +16,7 @@ class SchedulePreview extends StatelessWidget {
 
     return Semantics(
       button: true,
-      label: 'Agenda de muestra. Martes, 16:30. Visita programada.',
+      label: 'Agenda de muestra. ${work.dayTime}. ${work.state.label}.',
       child: Material(
         color: colors.secondaryContainer,
         shape: ContinuousRectangleBorder(
@@ -29,15 +33,26 @@ class SchedulePreview extends StatelessWidget {
               padding: const EdgeInsets.all(20),
               child: Row(
                 children: [
-                  Icon(Icons.event_available_rounded, color: colors.secondary),
-                  const SizedBox(width: 14),
                   Expanded(
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Martes · 16:30',
+                          'Agenda de muestra',
+                          style: theme.textTheme.labelMedium?.copyWith(
+                            color: colors.onSecondaryContainer,
+                          ),
+                        ),
+                        Text(
+                          work.service,
+                          style: theme.textTheme.labelLarge?.copyWith(
+                            color: colors.onSecondaryContainer,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          work.dayTime,
                           style: theme.textTheme.titleMedium?.copyWith(
                             color: colors.onSecondaryContainer,
                             fontWeight: FontWeight.w800,
@@ -45,18 +60,35 @@ class SchedulePreview extends StatelessWidget {
                         ),
                         const SizedBox(height: 3),
                         Text(
-                          'Visita programada',
+                          work.state.label,
                           style: theme.textTheme.bodyMedium?.copyWith(
                             color: colors.onSecondaryContainer,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          'Ver detalle',
+                          style: theme.textTheme.labelLarge?.copyWith(
+                            color: colors.onSecondaryContainer,
+                            decoration: TextDecoration.underline,
                           ),
                         ),
                       ],
                     ),
                   ),
-                  TextButton(
-                    onPressed: () => _openDetail(context),
-                    child: const Text('Ver detalle'),
-                  ),
+                  const SizedBox(width: 12),
+                  if (work.service == 'Plomería')
+                    Image.asset(
+                      'assets/categories/plomeria.png',
+                      width: 80,
+                      height: 80,
+                      excludeFromSemantics: true,
+                    )
+                  else
+                    Icon(
+                      Icons.event_available_rounded,
+                      color: colors.onSecondaryContainer,
+                    ),
                 ],
               ),
             ),
@@ -67,54 +99,6 @@ class SchedulePreview extends StatelessWidget {
   }
 
   void _openDetail(BuildContext context) {
-    showModalBottomSheet<void>(
-      context: context,
-      showDragHandle: true,
-      shape: ContinuousRectangleBorder(
-        borderRadius: BorderRadius.circular(38),
-      ),
-      builder: (_) => const _SchedulePreviewDetail(),
-    );
-  }
-}
-
-class _SchedulePreviewDetail extends StatelessWidget {
-  const _SchedulePreviewDetail();
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-
-    return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(24, 4, 24, 32),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Semantics(
-              header: true,
-              child: Text(
-                'Detalle de muestra',
-                style: theme.textTheme.headlineSmall?.copyWith(
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'Visita programada · Martes, 16:30',
-              style: theme.textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            const SizedBox(height: 18),
-            const Text('No es una contratación real'),
-            const SizedBox(height: 6),
-            const Text('La visita no se puede modificar desde esta vista.'),
-          ],
-        ),
-      ),
-    );
+    showWorkDetail(context, viewer: ActivityViewer.client);
   }
 }

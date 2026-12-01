@@ -1,19 +1,79 @@
 import 'package:flutter/material.dart';
+import 'package:dio/dio.dart';
+import '../../api/client_activity_api.dart';
+import 'live_client_activity.dart';
 
 import 'schedule_preview.dart';
+import 'activity_models.dart';
 
 /// Actividad local de demostración. No representa contrataciones ni cambios
 /// reales: prepara la jerarquía visual hasta conectar el módulo de trabajos.
 class ClientActivityTab extends StatelessWidget {
-  const ClientActivityTab({super.key, required this.onExplore});
+  const ClientActivityTab({
+    super.key,
+    required this.onExplore,
+    this.api,
+    this.contentState = ActivityContentState.content,
+  });
 
   final VoidCallback onExplore;
+  final Dio? api;
+  final ActivityContentState contentState;
 
   @override
   Widget build(BuildContext context) {
+    if (api != null) {
+      return LiveClientActivity(
+        key: ObjectKey(api),
+        api: ClientActivityApi(api!),
+        onExplore: onExplore,
+      );
+    }
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
 
+    if (contentState != ActivityContentState.content) {
+      final message = switch (contentState) {
+        ActivityContentState.empty => 'Todavía no tenés actividad',
+        ActivityContentState.loading => 'Cargando actividad…',
+        ActivityContentState.stale =>
+          'Mostrando la última actividad disponible.',
+        ActivityContentState.error => 'No pudimos actualizar tu actividad.',
+        ActivityContentState.unscheduled => 'Horario a confirmar',
+        ActivityContentState.content => '',
+      };
+      return SafeArea(
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    message,
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.titleLarge?.copyWith(
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                FilledButton(
+                  onPressed: onExplore,
+                  child: Text(
+                    contentState == ActivityContentState.error
+                        ? 'Reintentar'
+                        : 'Explorar servicios',
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
     return Semantics(
       label: 'Actividad',
       child: ListView(
@@ -28,23 +88,18 @@ class ClientActivityTab extends StatelessWidget {
               ),
             ),
           ),
-          const SizedBox(height: 6),
-          Text(
-            'Así se van a ordenar tus próximos pasos.',
-            style: theme.textTheme.bodyMedium,
-          ),
-          const SizedBox(height: 28),
+          const SizedBox(height: 20),
           Semantics(
             header: true,
             child: Text(
-              'Agenda de muestra',
+              'Próximos',
               style: theme.textTheme.titleLarge?.copyWith(
                 fontWeight: FontWeight.w800,
               ),
             ),
           ),
           const SizedBox(height: 12),
-          const SchedulePreview(),
+          const SchedulePreview(work: scheduledWorkSample),
           const SizedBox(height: 28),
           Semantics(
             header: true,
@@ -68,23 +123,6 @@ class ClientActivityTab extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
-                      children: [
-                        Icon(
-                          Icons.schedule_rounded,
-                          color: colors.primary,
-                        ),
-                        const SizedBox(width: 10),
-                        Text(
-                          'Muestra',
-                          style: theme.textTheme.labelLarge?.copyWith(
-                            color: colors.primary,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 14),
                     Text(
                       'Muestra: coordiná tu visita',
                       style: theme.textTheme.titleMedium?.copyWith(

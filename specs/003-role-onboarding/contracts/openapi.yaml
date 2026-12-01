@@ -84,20 +84,50 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '409': { $ref: '#/components/responses/Conflict' }
   /api/v1/onboarding/provider:
+    get:
+      summary: Lee el perfil o borrador del proveedor autenticado
+      description: La identidad debe estar activa y tener teléfono verificado; id es null antes del primer guardado.
+      security: [{ AppBearer: [] }]
+      responses:
+        '200':
+          description: Perfil del titular y decisiones de revisión visibles para él
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProviderProfile' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
     put:
       summary: Crea o actualiza el borrador de perfil Proveedor
-      description: El PUT repetido conserva el ID; una misma identidad puede crear también una cuenta Cliente con su teléfono verificado.
+      description: Actualización parcial con al menos un campo editable; correo y teléfono provienen de la identidad verificada y no son editables aquí. Solo INCOMPLETE y CHANGES_REQUIRED admiten cambios. Los valores null y los campos desconocidos se rechazan.
       security: [{ AppBearer: [] }]
       requestBody: { $ref: '#/components/requestBodies/ProviderDraft' }
       responses:
         '200':
-          description: Perfil Proveedor creado o actualizado en estado INCOMPLETE
+          description: Perfil Proveedor creado o actualizado, conservando su estado editable
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProviderProfile' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '409': { $ref: '#/components/responses/Conflict' }
+  /api/v1/onboarding/provider/categories:
+    get:
+      summary: Lista categorías habilitadas para el alta
+      security: [{ AppBearer: [] }]
+      responses:
+        '200':
+          description: Categorías habilitadas ordenadas por nombre
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [id, name, slug]
+                  properties:
+                    id: { type: string, format: uuid }
+                    name: { type: string }
+                    slug: { type: string }
+        '401': { $ref: '#/components/responses/Unauthorized' }
   /api/v1/onboarding/provider/submit:
     post:
       summary: Envía un proveedor completo a revisión manual
@@ -109,7 +139,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/ProviderProfile' }
         '401': { $ref: '#/components/responses/Unauthorized' }
-        '404': { $ref: '#/components/responses/NotFound' }
+        '400': { $ref: '#/components/responses/BadRequest' }
         '409': { $ref: '#/components/responses/Conflict' }
   /api/v1/admin/provider-reviews:
     get:
@@ -126,8 +156,25 @@ paths:
                 properties:
                   providers:
                     type: array
-                    items: { $ref: '#/components/schemas/ProviderProfile' }
+                    items: { $ref: '#/components/schemas/ReviewQueueItem' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+  /api/v1/admin/provider-reviews/{providerId}:
+    get:
+      summary: Consulta presentaciones versionadas y decisiones de un proveedor
+      security: [{ AdminBearer: [] }]
+      parameters:
+        - name: providerId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Presentaciones y decisiones del proveedor
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReviewDetail' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
   /api/v1/admin/provider-reviews/{providerId}/decision:
     post:
       summary: Aprueba, pide cambios o rechaza una presentación
@@ -221,16 +268,20 @@ components:
         application/json:
           schema:
             type: object
-            required: [decision]
+            required: [status, presentationVersion]
+            additionalProperties: false
             properties:
-              decision: { type: string, enum: [APPROVED, CHANGES_REQUIRED, REJECTED] }
-              reason: { type: string, pattern: '\S' }
+              status: { type: string, enum: [APPROVED, CHANGES_REQUIRED, REJECTED] }
+              presentationVersion: { type: integer, minimum: 1, description: Versión revisada por el administrador; si dejó de ser vigente se rechaza con 409 }
+              reason: { type: string, maxLength: 1000 }
             allOf:
               - if:
                   properties:
-                    decision: { enum: [CHANGES_REQUIRED, REJECTED] }
+                    status: { enum: [CHANGES_REQUIRED, REJECTED] }
                 then:
                   required: [reason]
+                  properties:
+                    reason: { pattern: '\S' }
   schemas:
     ErrorResponse:
       type: object
@@ -303,37 +354,79 @@ components:
         isComplete: { type: boolean, description: Indica si el perfil contiene todos los datos necesarios, readOnly: true }
     ProviderDraft:
       type: object
-      required: [firstName, lastName, phone, email, categoryId, tasks, modality, coverage, availability, experience, indicativePrice]
+      minProperties: 1
+      additionalProperties: false
       properties:
-        firstName: { type: string }
-        lastName: { type: string }
-        phone: { type: string }
-        email: { type: string, format: email }
-        categoryId: { type: string }
-        tasks: { type: array, minItems: 1, items: { type: string } }
-        modality: { type: string }
+        firstName: { type: string, pattern: '\S', maxLength: 120 }
+        lastName: { type: string, pattern: '\S', maxLength: 120 }
+        categoryId: { type: string, format: uuid }
+        tasks: { type: array, minItems: 1, maxItems: 30, items: { type: string, pattern: '\S', maxLength: 200 } }
+        taskClarification: { type: string, maxLength: 2000 }
+        modality: { type: string, pattern: '\S', maxLength: 40 }
         coverage:
           type: object
           required: [city]
+          additionalProperties: false
           properties:
-            city: { type: string }
-        availability: { type: string }
-        experience: { type: string }
-        indicativePrice: { type: number, minimum: 0 }
-        declaredCredential: { type: string, description: Texto voluntario no verificado; sin archivos }
+            city: { type: string, pattern: '\S', maxLength: 120 }
+        availability: { type: string, pattern: '\S', maxLength: 2000 }
+        experience: { type: string, pattern: '\S', maxLength: 2000 }
+        indicativePrice: { type: number, minimum: 0, maximum: 9999999999.99, multipleOf: 0.01 }
+        hourlyRate: { type: number, minimum: 0, maximum: 9999999999.99, multipleOf: 0.01 }
+        declaredCredential: { type: string, maxLength: 2000, description: Texto voluntario no verificado; sin archivos }
     ProviderProfile:
+      type: object
+      required: [id, status, email, phone, credentialVerified, reviewDecisions]
+      description: El borrador guardado incluye los campos persistidos; correo y teléfono son de la identidad verificada. Los importes decimales se serializan como cadenas.
+      properties:
+        id: { type: [string, 'null'], format: uuid }
+        status: { $ref: '#/components/schemas/ProviderStatus' }
+        email: { type: string, format: email }
+        phone: { type: string }
+        credentialVerified: { type: boolean, const: false }
+        initialCategoryId: { type: [string, 'null'], format: uuid }
+        firstName: { type: [string, 'null'] }
+        lastName: { type: [string, 'null'] }
+        tasks: { type: array, items: { type: string } }
+        taskClarification: { type: [string, 'null'] }
+        modality: { type: [string, 'null'] }
+        coverage: { type: [object, 'null'] }
+        availability: { type: [string, 'null'] }
+        experience: { type: [string, 'null'] }
+        indicativePrice: { type: [string, 'null'] }
+        hourlyRate: { type: [string, 'null'] }
+        declaredCredential: { type: [string, 'null'] }
+        submittedAt: { type: [string, 'null'], format: date-time }
+        presentationVersion: { type: integer, minimum: 0 }
+        reviewDecisions:
+          type: array
+          items:
+            type: object
+            required: [resultingStatus, reason, createdAt]
+            properties:
+              resultingStatus: { $ref: '#/components/schemas/ProviderStatus' }
+              reason: { type: [string, 'null'] }
+              createdAt: { type: string, format: date-time }
+    ProviderStatus:
+      type: string
+      enum: [INCOMPLETE, IN_REVIEW, CHANGES_REQUIRED, APPROVED, REJECTED, SUSPENDED]
+    ReviewQueueItem:
+      type: object
+      required: [id, status, submittedAt, presentations]
+      properties:
+        id: { type: string, format: uuid }
+        status: { $ref: '#/components/schemas/ProviderStatus' }
+        submittedAt: { type: [string, 'null'], format: date-time }
+        presentations: { type: array, description: Última presentación enviada, items: { type: object } }
+    ReviewDetail:
       allOf:
-        - { $ref: '#/components/schemas/ProviderDraft' }
+        - { $ref: '#/components/schemas/ReviewQueueItem' }
         - type: object
-          required: [id, status]
-          properties:
-            id: { type: string }
-            status: { type: string, enum: [INCOMPLETE, IN_REVIEW, CHANGES_REQUIRED, APPROVED, REJECTED, SUSPENDED] }
-            submittedAt: { type: string, format: date-time }
+          description: Presentaciones en orden de versión descendente con sus decisiones asociadas.
     ReviewResult:
       type: object
       required: [providerId, status]
       properties:
         providerId: { type: string, format: uuid }
         status: { type: string, enum: [APPROVED, CHANGES_REQUIRED, REJECTED] }
-        reason: { type: string }
+        reason: { type: [string, 'null'] }

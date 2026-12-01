@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Put, UseGuards, ValidationPipe } from '@nestjs/common';
+import { Body, Controller, Get, Header, HttpCode, HttpStatus, Put, UseGuards, ValidationPipe } from '@nestjs/common';
 import { ApiBadRequestResponse, ApiBearerAuth, ApiBody, ApiOkResponse, ApiOperation, ApiTags, ApiUnauthorizedResponse } from '@nestjs/swagger';
 import { AppAuthGuard, type AppSession } from '../app-auth/app-auth.guard.js';
 import { CurrentApp } from '../app-auth/current-app.decorator.js';
@@ -14,6 +14,7 @@ export class ClientOnboardingController {
   constructor(private readonly onboarding: ClientOnboardingService) {}
 
   @Get()
+  @Header('Cache-Control', 'no-store')
   @ApiOperation({ summary: 'Lee el borrador o perfil Cliente del titular de la sesión APP' })
   @ApiOkResponse({ description: 'Borrador vacío o perfil guardado; correo y teléfono proceden de la identidad verificada', type: ClientProfileDto })
   @ApiUnauthorizedResponse({ description: 'Sesión APP ausente o inválida', type: AppErrorResponseDto })
@@ -22,6 +23,7 @@ export class ClientOnboardingController {
   }
 
   @Put()
+  @Header('Cache-Control', 'no-store')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Crea o actualiza un paso del borrador Cliente', description: 'Requiere al menos un campo editable. No admite correo, teléfono, identidad ni completitud enviados por el cliente.' })
   @ApiBody({ type: ClientDraftDto, description: 'Al menos un campo editable; los campos no enviados se conservan' })

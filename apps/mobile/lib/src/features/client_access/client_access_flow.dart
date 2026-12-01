@@ -1,344 +1,537 @@
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
-/// Resultado exclusivamente visual para probar recuperaciones de la interfaz.
-/// La verificación real pertenece al backend de acceso C.
-enum DemoChallengeResult { confirmed, invalid, expired }
+import '../../api/app_session.dart';
+import 'account_brand_banner.dart';
+import 'access_methods.dart';
+import '../../api/social_identity.dart';
 
-enum _AccessStep { email, credentials, code }
+enum _Step { methods, credentials, verification }
 
 class ClientAccessFlow extends StatefulWidget {
   const ClientAccessFlow({
     super.key,
-    this.demoChallengeResult = DemoChallengeResult.confirmed,
-    this.onAccessConfirmed,
+    required this.session,
+    required this.onConfirmed,
+    this.acquireIdentity,
   });
-
-  final DemoChallengeResult demoChallengeResult;
-  final VoidCallback? onAccessConfirmed;
-
+  final Future<String?> Function(String connection)? acquireIdentity;
+  final AppSession session;
+  final VoidCallback onConfirmed;
   @override
   State<ClientAccessFlow> createState() => _ClientAccessFlowState();
 }
 
 class _ClientAccessFlowState extends State<ClientAccessFlow> {
-  final _emailController = TextEditingController();
-  final _passwordController = TextEditingController();
-  final _phoneController = TextEditingController();
-  final _codeController = TextEditingController();
-  var _step = _AccessStep.email;
-  String? _codeMessage;
-  String _maskedPhone = '••••';
+  final email = TextEditingController();
+  final password = TextEditingController();
+  final phone = TextEditingController();
+  final code = TextEditingController();
+  var step = _Step.methods;
+  SocialMethod? socialMethod;
+  String? socialToken;
+  var hidePassword = true;
+  var register = false;
+  var provider = false;
+  var busy = false;
+  String? challengeId, error;
 
   @override
   void dispose() {
-    _emailController.dispose();
-    _passwordController.dispose();
-    _phoneController.dispose();
-    _codeController.dispose();
+    for (final c in [email, password, phone, code]) {
+      c.dispose();
+    }
     super.dispose();
   }
 
-  void _continueFromEmail() {
-    if (_emailController.text.trim().isEmpty) return;
-    setState(() => _step = _AccessStep.credentials);
-  }
-
-  void _requestCode() {
-    if (_passwordController.text.isEmpty || _phoneController.text.trim().isEmpty) {
+  Future<void> startSocial(SocialMethod method) async {
+    if (busy) return;
+    if (widget.acquireIdentity == null && !socialLoginConfigured) {
+      setState(
+        () => error =
+            'El ingreso con ${method.label} todavía no está habilitado. Podés continuar con tu correo en «Otro método».',
+      );
       return;
     }
-
-    final phone = _phoneController.text.replaceAll(RegExp(r'\D'), '');
-    _maskedPhone = phone.length >= 4 ? '••••${phone.substring(phone.length - 4)}' : '••••';
-    _passwordController.clear();
-    _phoneController.clear();
     setState(() {
-      _codeMessage = null;
-      _step = _AccessStep.code;
+      busy = true;
+      error = null;
     });
+    try {
+      final token = await (widget.acquireIdentity ?? acquireSocialIdToken)(
+        method.connection,
+      );
+      if (!mounted || token == null) return;
+      final id = await widget.session.socialChallenge(token);
+      if (!mounted) return;
+      if (id == null) {
+        setState(() => busy = false);
+        await chooseAccount(method: method, token: token);
+      } else {
+        setState(() {
+          socialMethod = method;
+          socialToken = token;
+          register = false;
+          challengeId = id;
+          code.clear();
+          step = _Step.verification;
+        });
+      }
+    } on DioException catch (exception) {
+      if (mounted) {
+        setState(
+          () => error = exception.response?.statusCode == 401
+              ? 'No pudimos iniciar sesión con esa cuenta. Usá el correo de tu cuenta activa en ServiPronto.'
+              : 'No pudimos pedir el código. Volvé a intentar.',
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => error =
+              'No pudimos completar el ingreso con ${method.label}. Volvé a intentar.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
   }
 
-  void _confirmCode() {
-    if (_codeController.text.isEmpty) return;
-    _codeController.clear();
-
-    if (widget.demoChallengeResult == DemoChallengeResult.confirmed) {
-      widget.onAccessConfirmed?.call();
+  Future<void> submit({bool resend = false}) async {
+    if (busy) return;
+    final verifying = step == _Step.verification && !resend;
+    String? invalid;
+    final byPhone =
+        !register &&
+        RegExp(
+          r'^\+[1-9]\d{7,14}$',
+        ).hasMatch(email.text.trim().replaceAll(RegExp(r'[\s()-]'), ''));
+    if (socialMethod == null &&
+        step == _Step.credentials &&
+        !byPhone &&
+        !RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(email.text.trim())) {
+      invalid = register
+          ? 'Revisá tu correo.'
+          : 'Ingresá tu correo o tu celular con el código de país.';
+    } else if (socialMethod == null &&
+        step == _Step.credentials &&
+        (password.text.length < 12 || password.text.length > 128)) {
+      invalid = 'La contraseña debe tener entre 12 y 128 caracteres.';
+    } else if (step == _Step.credentials &&
+        register &&
+        !RegExp(r'^\+[1-9]\d{7,14}$').hasMatch(phone.text.trim())) {
+      invalid = 'Incluí el código de país, por ejemplo +5492494000000.';
+    } else if (verifying && !RegExp(r'^\d{6}$').hasMatch(code.text)) {
+      invalid = 'Ingresá los seis dígitos.';
+    }
+    if (invalid != null) {
+      setState(() => error = invalid);
       return;
     }
-
+    FocusManager.instance.primaryFocus?.unfocus();
     setState(() {
-      _codeMessage = switch (widget.demoChallengeResult) {
-        DemoChallengeResult.confirmed => null,
-        DemoChallengeResult.invalid => 'Ese código no es válido. Probá de nuevo.',
-        DemoChallengeResult.expired => 'Ese código venció. Pedí uno nuevo.',
-      };
+      busy = true;
+      error = null;
     });
+    try {
+      if (verifying) {
+        await widget.session.verify(
+          register: register,
+          id: challengeId!,
+          code: code.text,
+        );
+        if (mounted) widget.onConfirmed();
+      } else {
+        final id = socialToken != null
+            ? await widget.session.socialChallenge(
+                socialToken!,
+                phone: register ? phone.text.trim() : null,
+                provider: provider,
+              )
+            : await widget.session.challenge(
+                register: register,
+                email: email.text,
+                password: password.text,
+                phone: phone.text,
+                provider: provider,
+                loginByPhone: byPhone,
+              );
+        if (!mounted) return;
+        if (id == null) throw const FormatException('Falta el desafío');
+        setState(() {
+          challengeId = id;
+          code.clear();
+          step = _Step.verification;
+        });
+      }
+    } on DioException catch (e) {
+      if (!mounted) return;
+      if (!verifying && socialMethod != null && e.response?.statusCode == 401) {
+        setState(() {
+          step = _Step.methods;
+          socialToken = null;
+          socialMethod = null;
+          register = false;
+          provider = false;
+          challengeId = null;
+          error = 'Volvé a elegir tu cuenta para renovar la autorización.';
+        });
+        return;
+      }
+      setState(
+        () => error = switch (e.response?.statusCode) {
+          401 =>
+            verifying
+                ? 'Código inválido o vencido. Podés pedir otro.'
+                : 'Revisá tu correo y contraseña.',
+          400 => 'Revisá los datos ingresados.',
+          409 => 'No se pudo crear la cuenta con esos datos.',
+          429 => 'Esperá un momento antes de volver a intentar.',
+          503 => 'La verificación no está disponible ahora.',
+          _ => 'No pudimos conectar con ServiPronto. Volvé a intentar.',
+        },
+      );
+    } on FormatException {
+      if (mounted) {
+        setState(
+          () => error = 'No pudimos validar la respuesta de ServiPronto.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
   }
 
-  void _requestAnotherCode() {
-    setState(() => _codeMessage = 'Te enviamos un código nuevo.');
-  }
-
-  void _goBack() {
-    setState(() {
-      _codeMessage = null;
-      _step = switch (_step) {
-        _AccessStep.email => _AccessStep.email,
-        _AccessStep.credentials => _AccessStep.email,
-        _AccessStep.code => _AccessStep.credentials,
-      };
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final step = _step == _AccessStep.email
-        ? 'Paso 1 de 3'
-        : _step == _AccessStep.credentials
-        ? 'Paso 2 de 3'
-        : 'Paso 3 de 3';
-
-    return Scaffold(
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 560),
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(24, 32, 24, 24),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    children: [
-                      if (_step != _AccessStep.email)
-                        IconButton(
-                          onPressed: _goBack,
-                          tooltip: 'Volver',
-                          icon: const Icon(Icons.arrow_back_rounded),
-                        )
-                      else
-                        const SizedBox(width: 48),
-                      const Spacer(),
-                      Semantics(
-                        label: step,
-                        child: Text(
-                          step,
-                          style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                            color: colors.primary,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 36),
-                  Semantics(
-                    header: true,
-                    child: Text(
-                      'ServiPronto',
-                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                        color: colors.secondary,
-                        fontWeight: FontWeight.w900,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 24),
-                  AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 180),
-                    child: switch (_step) {
-                      _AccessStep.email => _EmailStep(
-                        key: const ValueKey('email'),
-                        controller: _emailController,
-                        onContinue: _continueFromEmail,
-                      ),
-                      _AccessStep.credentials => _CredentialsStep(
-                        key: const ValueKey('credentials'),
-                        passwordController: _passwordController,
-                        phoneController: _phoneController,
-                        onContinue: _requestCode,
-                      ),
-                      _AccessStep.code => _CodeStep(
-                        key: const ValueKey('code'),
-                        controller: _codeController,
-                        maskedPhone: _maskedPhone,
-                        message: _codeMessage,
-                        onConfirm: _confirmCode,
-                        onRequestAnother: _requestAnotherCode,
-                      ),
-                    },
-                  ),
-                ],
-              ),
+  Future<void> chooseAccount({SocialMethod? method, String? token}) async {
+    final professional = await showModalBottomSheet<bool>(
+      context: context,
+      showDragHandle: true,
+      useSafeArea: true,
+      builder: (context) => SafeArea(
+        top: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text('Crear cuenta', style: Theme.of(context).textTheme.titleLarge),
+            ListTile(
+              leading: const Icon(Icons.home_outlined),
+              title: const Text('Crear cuenta de cliente'),
+              onTap: () => Navigator.pop(context, false),
             ),
-          ),
+            ListTile(
+              leading: const Icon(Icons.handyman_outlined),
+              title: const Text('Ofrecer mis servicios'),
+              onTap: () => Navigator.pop(context, true),
+            ),
+          ],
         ),
       ),
     );
+    if (mounted && professional != null) {
+      setState(() {
+        register = true;
+        socialMethod = method;
+        socialToken = token;
+        step = _Step.credentials;
+        provider = professional;
+        password.clear();
+        hidePassword = true;
+        error = null;
+      });
+    }
   }
-}
-
-class _EmailStep extends StatelessWidget {
-  const _EmailStep({super.key, required this.controller, required this.onContinue});
-
-  final TextEditingController controller;
-  final VoidCallback onContinue;
-
-  @override
-  Widget build(BuildContext context) => _StepLayout(
-    title: 'Tu correo',
-    help: 'Lo usamos para que vuelvas a entrar.',
-    field: TextField(
-      controller: controller,
-      keyboardType: TextInputType.emailAddress,
-      autofillHints: const [AutofillHints.email],
-      textInputAction: TextInputAction.next,
-      decoration: const InputDecoration(
-        labelText: 'Correo electrónico',
-        hintText: 'vos@correo.com',
-      ),
-    ),
-    action: FilledButton(onPressed: onContinue, child: const Text('Continuar')),
-  );
-}
-
-class _CredentialsStep extends StatelessWidget {
-  const _CredentialsStep({
-    super.key,
-    required this.passwordController,
-    required this.phoneController,
-    required this.onContinue,
-  });
-
-  final TextEditingController passwordController;
-  final TextEditingController phoneController;
-  final VoidCallback onContinue;
-
-  @override
-  Widget build(BuildContext context) => _StepLayout(
-    title: 'Protegé tu cuenta',
-    help: 'Elegí una contraseña y confirmá tu teléfono.',
-    field: Column(
-      children: [
-        TextField(
-          controller: passwordController,
-          obscureText: true,
-          enableSuggestions: false,
-          autocorrect: false,
-          autofillHints: const [AutofillHints.newPassword],
-          decoration: const InputDecoration(labelText: 'Contraseña'),
-        ),
-        const SizedBox(height: 16),
-        TextField(
-          controller: phoneController,
-          keyboardType: TextInputType.phone,
-          autofillHints: const [AutofillHints.telephoneNumber],
-          decoration: const InputDecoration(labelText: 'Teléfono'),
-        ),
-      ],
-    ),
-    action: FilledButton(onPressed: onContinue, child: const Text('Continuar')),
-  );
-}
-
-class _CodeStep extends StatelessWidget {
-  const _CodeStep({
-    super.key,
-    required this.controller,
-    required this.maskedPhone,
-    required this.message,
-    required this.onConfirm,
-    required this.onRequestAnother,
-  });
-
-  final TextEditingController controller;
-  final String maskedPhone;
-  final String? message;
-  final VoidCallback onConfirm;
-  final VoidCallback onRequestAnother;
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return _StepLayout(
-      title: 'Confirmá tu teléfono',
-      help: 'Mandamos un código a $maskedPhone.',
-      field: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+    final theme = Theme.of(context);
+    final verifying = step == _Step.verification;
+    final professional = register && provider;
+    final form = AutofillGroup(
+      child: ListView(
+        shrinkWrap: true,
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+        padding: const EdgeInsets.fromLTRB(24, 20, 24, 12),
         children: [
-          TextField(
-            controller: controller,
-            obscureText: true,
-            enableSuggestions: false,
-            autocorrect: false,
-            keyboardType: TextInputType.number,
-            textInputAction: TextInputAction.done,
-            decoration: const InputDecoration(labelText: 'Código temporal'),
+          Row(
+            children: [
+              IconButton(
+                tooltip: 'Volver',
+                icon: const Icon(Icons.arrow_back_rounded),
+                onPressed: busy
+                    ? null
+                    : () => setState(() {
+                        if (verifying && (socialMethod == null || register)) {
+                          step = _Step.credentials;
+                        } else {
+                          step = register && socialMethod == null
+                              ? _Step.credentials
+                              : _Step.methods;
+                          register = false;
+                          provider = false;
+                          socialMethod = null;
+                          socialToken = null;
+                          password.clear();
+                        }
+                        challengeId = null;
+                        code.clear();
+                        error = null;
+                        hidePassword = true;
+                      }),
+              ),
+              if (!professional)
+                Expanded(
+                  child: Text.rich(
+                    TextSpan(
+                      children: [
+                        TextSpan(
+                          text: 'Servi',
+                          style: TextStyle(color: theme.colorScheme.primary),
+                        ),
+                        TextSpan(
+                          text: 'Pronto',
+                          style: TextStyle(color: theme.colorScheme.secondary),
+                        ),
+                      ],
+                    ),
+                    semanticsLabel: 'ServiPronto',
+                    style: theme.textTheme.titleLarge?.copyWith(
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                ),
+              if (professional) const Expanded(child: AccountBrandBanner()),
+            ],
           ),
-          if (message != null) ...[
-            const SizedBox(height: 16),
+          const SizedBox(height: 10),
+          Text(
+            verifying
+                ? 'Confirmá tu teléfono'
+                : register
+                ? (provider
+                      ? 'Creá tu cuenta profesional'
+                      : 'Creá tu cuenta de cliente')
+                : 'Iniciá sesión',
+            style: theme.textTheme.headlineMedium,
+          ),
+          const SizedBox(height: 16),
+          if (!verifying) ...[
+            if (socialMethod == null) ...[
+              TextField(
+                key: const ValueKey('email'),
+                controller: email,
+                enabled: !busy,
+                keyboardType: TextInputType.emailAddress,
+                autocorrect: false,
+                textInputAction: TextInputAction.next,
+                autofillHints: const [
+                  AutofillHints.username,
+                  AutofillHints.email,
+                ],
+                decoration: InputDecoration(
+                  labelText: register
+                      ? 'Correo electrónico'
+                      : 'Correo o celular',
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                key: const ValueKey('password'),
+                controller: password,
+                enabled: !busy,
+                obscureText: hidePassword,
+                autocorrect: false,
+                textInputAction: register
+                    ? TextInputAction.next
+                    : TextInputAction.done,
+                onSubmitted: register ? null : (_) => submit(),
+                autofillHints: [
+                  register ? AutofillHints.newPassword : AutofillHints.password,
+                ],
+                decoration: InputDecoration(
+                  labelText: 'Contraseña',
+                  helperText: register ? 'Entre 12 y 128 caracteres' : null,
+                  suffixIcon: IconButton(
+                    tooltip: hidePassword
+                        ? 'Mostrar contraseña'
+                        : 'Ocultar contraseña',
+                    icon: Icon(
+                      hidePassword
+                          ? Icons.visibility_outlined
+                          : Icons.visibility_off_outlined,
+                    ),
+                    onPressed: () =>
+                        setState(() => hidePassword = !hidePassword),
+                  ),
+                ),
+              ),
+            ],
+            if (register) ...[
+              const SizedBox(height: 10),
+              TextField(
+                key: const ValueKey('phone'),
+                controller: phone,
+                enabled: !busy,
+                keyboardType: TextInputType.phone,
+                autofillHints: const [AutofillHints.telephoneNumber],
+                onSubmitted: (_) => submit(),
+                decoration: const InputDecoration(
+                  labelText: 'Teléfono',
+                  hintText: '+5492494000000',
+                ),
+              ),
+            ],
+          ] else
+            TextField(
+              key: const ValueKey('code'),
+              controller: code,
+              enabled: !busy,
+              keyboardType: TextInputType.number,
+              maxLength: 6,
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              onSubmitted: (_) => submit(),
+              autofillHints: const [AutofillHints.oneTimeCode],
+              decoration: const InputDecoration(labelText: 'Código temporal'),
+            ),
+          if (error != null)
             Semantics(
               liveRegion: true,
-              child: Text(
-                message!,
-                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                  color: colors.error,
-                  fontWeight: FontWeight.w700,
+              child: Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: Text(
+                  error!,
+                  style: TextStyle(color: theme.colorScheme.error),
                 ),
               ),
             ),
-          ],
-          const SizedBox(height: 12),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton(
-              onPressed: onRequestAnother,
-              child: const Text('Pedir otro código'),
+          const SizedBox(height: 16),
+          FilledButton(
+            onPressed: busy ? null : submit,
+            child: Text(
+              busy
+                  ? 'Esperá un momento…'
+                  : verifying
+                  ? 'Confirmar código'
+                  : 'Pedir código',
             ),
           ),
+          if (verifying)
+            TextButton(
+              onPressed: busy ? null : () => submit(resend: true),
+              child: const Text('Pedir otro código'),
+            )
+          else if (!register)
+            TextButton(
+              onPressed: busy ? null : () => chooseAccount(),
+              child: const Text('Crear cuenta'),
+            ),
         ],
       ),
-      action: FilledButton(
-        onPressed: onConfirm,
-        child: const Text('Confirmar código'),
+    );
+    return Scaffold(
+      body: SafeArea(
+        child: LayoutBuilder(
+          builder: (context, bounds) {
+            final showArt =
+                !professional &&
+                MediaQuery.viewInsetsOf(context).bottom == 0 &&
+                bounds.maxHeight >= 480;
+            return Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 600),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    if (showArt)
+                      Expanded(
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            Image.asset(
+                              'assets/brand/acceso_cliente.webp',
+                              fit: BoxFit.cover,
+                              alignment: const Alignment(.42, .18),
+                              excludeFromSemantics: true,
+                            ),
+                            if (step == _Step.methods)
+                              Positioned(
+                                top: 16,
+                                left: 18,
+                                child: DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xff193951),
+                                    borderRadius: BorderRadius.circular(20),
+                                  ),
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 14,
+                                      vertical: 6,
+                                    ),
+                                    child: Text.rich(
+                                      TextSpan(
+                                        children: [
+                                          const TextSpan(
+                                            text: 'Servi',
+                                            style: TextStyle(
+                                              color: Colors.white,
+                                            ),
+                                          ),
+                                          const TextSpan(
+                                            text: 'Pronto',
+                                            style: TextStyle(
+                                              color: Color(0xffffb472),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      style: theme.textTheme.titleLarge
+                                          ?.copyWith(
+                                            fontWeight: FontWeight.w900,
+                                          ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            Positioned(
+                              left: 0,
+                              right: 0,
+                              bottom: -1,
+                              height: 20,
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  color: theme.scaffoldBackgroundColor,
+                                  borderRadius: const BorderRadius.vertical(
+                                    top: Radius.circular(28),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxHeight: bounds.maxHeight * (showArt ? .85 : 1),
+                      ),
+                      child: step == _Step.methods
+                          ? AccessMethods(
+                              busy: busy,
+                              error: error,
+                              onSocial: startSocial,
+                              onOther: () => setState(() {
+                                step = _Step.credentials;
+                                error = null;
+                              }),
+                            )
+                          : form,
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        ),
       ),
     );
   }
-}
-
-class _StepLayout extends StatelessWidget {
-  const _StepLayout({
-    required this.title,
-    required this.help,
-    required this.field,
-    required this.action,
-  });
-
-  final String title;
-  final String help;
-  final Widget field;
-  final Widget action;
-
-  @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      Semantics(
-        header: true,
-        child: Text(
-          title,
-          style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-            fontWeight: FontWeight.w900,
-          ),
-        ),
-      ),
-      const SizedBox(height: 8),
-      Text(help),
-      const SizedBox(height: 28),
-      field,
-      const SizedBox(height: 28),
-      action,
-    ],
-  );
 }

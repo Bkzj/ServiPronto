@@ -11,7 +11,20 @@ type HealthStatus = {
 @ApiTags('health')
 @Controller('health')
 export class HealthController {
+  private pendingProbe: Promise<unknown> | null = null;
+
   constructor(private readonly prisma: PrismaService) {}
+
+  private probeDatabase(): Promise<unknown> {
+    if (this.pendingProbe) return this.pendingProbe;
+    const probe = Promise.resolve().then(() => this.prisma.$queryRaw`SELECT 1`);
+    this.pendingProbe = probe;
+    void probe.then(
+      () => { if (this.pendingProbe === probe) this.pendingProbe = null; },
+      () => { if (this.pendingProbe === probe) this.pendingProbe = null; },
+    );
+    return probe;
+  }
 
   @Get('live')
   @ApiOperation({ summary: 'Confirma que el proceso de API responde' })
@@ -25,13 +38,21 @@ export class HealthController {
   @ApiOkResponse({ description: 'API y base listas' })
   @ApiServiceUnavailableResponse({ description: 'PostgreSQL no disponible' })
   async ready(): Promise<HealthStatus> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      await this.prisma.$queryRaw`SELECT 1`;
+      await Promise.race([
+        this.probeDatabase(),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error('Database readiness timeout')), 3000);
+        }),
+      ]);
       return { status: 'ok', service: 'database', timestamp: new Date().toISOString() };
     } catch {
       throw new ServiceUnavailableException({
         status: 'unavailable', service: 'database', timestamp: new Date().toISOString(),
       } satisfies HealthStatus);
+    } finally {
+      if (timer) clearTimeout(timer);
     }
   }
 }

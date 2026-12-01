@@ -1,0 +1,118 @@
+openapi: 3.1.0
+info:
+  title: ServiPronto — solicitudes manuales
+  version: 0.1.0
+  description: Intención inicial del Cliente; no confirma contratación, proveedor, agenda ni pago.
+security: [{ AppBearer: [] }]
+paths:
+  /api/v1/service-requests:
+    post:
+      summary: Crea una solicitud propia de forma idempotente
+      description: La misma clave UUID y cuerpo devuelve la solicitud original; con otro cuerpo devuelve 409. El cliente requiere perfil completo y teléfono verificado.
+      parameters:
+        - { name: Idempotency-Key, in: header, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RequestInput' }
+      responses:
+        '201': { description: Solicitud registrada o recuperada, content: { application/json: { schema: { $ref: '#/components/schemas/RequestDetail' } } } }
+        '400': { description: Datos o combinación inválidos }
+        '401': { description: Sesión inválida }
+        '409': { description: Perfil incompleto, clave reutilizada con otro cuerpo o conflicto concurrente }
+    get:
+      summary: Lista solicitudes del titular sin domicilio ni datos de receptor
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 50, default: 20 } }
+        - { name: cursor, in: query, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Página ordenada por creación descendente
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, nextCursor]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/RequestSummary' } }
+                  nextCursor: { type: [string, 'null'], format: uuid }
+        '400': { description: Paginación inválida }
+        '401': { description: Sesión inválida }
+        '404': { description: Cursor no encontrado para el titular }
+        '409': { description: Perfil incompleto }
+  /api/v1/service-requests/{id}:
+    get:
+      summary: Detalle de una solicitud propia
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200': { description: Detalle del titular, content: { application/json: { schema: { $ref: '#/components/schemas/RequestDetail' } } } }
+        '401': { description: Sesión inválida }
+        '404': { description: Solicitud inexistente o de otro titular }
+        '409': { description: Perfil incompleto }
+  /api/v1/service-requests/{id}/withdraw:
+    post:
+      summary: Retira una solicitud propia sin asignación
+      description: Operación idempotente; no cancela visitas, no cobra y no envía avisos.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200': { description: Solicitud retirada, content: { application/json: { schema: { $ref: '#/components/schemas/RequestDetail' } } } }
+        '401': { description: Sesión inválida }
+        '404': { description: Solicitud inexistente o de otro titular }
+        '409': { description: Perfil incompleto o estado incompatible }
+components:
+  securitySchemes:
+    AppBearer: { type: http, scheme: bearer, bearerFormat: JWT }
+  schemas:
+    RequestInput:
+      type: object
+      additionalProperties: false
+      required: [categoryId, description, timing, modality]
+      properties:
+        categoryId: { type: string, format: uuid }
+        description: { type: string, pattern: '\S', maxLength: 2000 }
+        timing: { type: string, enum: [URGENT, SCHEDULED] }
+        modality: { type: string, enum: [AT_HOME, ONLINE] }
+        scheduledStart: { type: string, format: date-time, description: 'Instante futuro con offset, obligatorio para SCHEDULED' }
+        scheduledEnd: { type: string, format: date-time, description: 'Posterior a scheduledStart' }
+        timeZone: { type: string, maxLength: 100, description: Zona horaria IANA }
+        address: { $ref: '#/components/schemas/Address' }
+        savedAddressId: { type: string, format: uuid, description: 'Alternativa exclusiva a address y arrivalInstructions para modalidad a domicilio; debe pertenecer al Cliente.' }
+        arrivalInstructions: { type: string, maxLength: 500 }
+        recipientName: { type: string, pattern: '\S', maxLength: 120 }
+        recipientContact: { type: string, pattern: '\S', maxLength: 120 }
+    Address:
+      type: object
+      additionalProperties: false
+      required: [street, number, city]
+      properties:
+        street: { type: string, pattern: '\S', maxLength: 120 }
+        number: { type: string, pattern: '\S', maxLength: 120 }
+        city: { type: string, pattern: '\S', maxLength: 120 }
+    RequestSummary:
+      type: object
+      required: [id, categoryId, description, status, timing, modality, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        categoryId: { type: string, format: uuid }
+        description: { type: string, description: La lista limita este texto a 160 caracteres. }
+        status: { type: string, enum: [SUBMITTED, WITHDRAWN] }
+        timing: { type: string, enum: [URGENT, SCHEDULED] }
+        modality: { type: string, enum: [AT_HOME, ONLINE] }
+        scheduledStart: { type: [string, 'null'], format: date-time }
+        scheduledEnd: { type: [string, 'null'], format: date-time }
+        timeZone: { type: [string, 'null'] }
+        createdAt: { type: string, format: date-time }
+    RequestDetail:
+      allOf:
+        - { $ref: '#/components/schemas/RequestSummary' }
+        - type: object
+          properties:
+            description: { type: string, maxLength: 2000 }
+            address: { oneOf: [{ $ref: '#/components/schemas/Address' }, { type: 'null' }] }
+            arrivalInstructions: { type: [string, 'null'] }
+            recipientName: { type: [string, 'null'] }
+            recipientContact: { type: [string, 'null'] }
+            withdrawnAt: { type: [string, 'null'], format: date-time }

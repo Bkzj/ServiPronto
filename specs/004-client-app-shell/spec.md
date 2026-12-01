@@ -8,6 +8,14 @@
 
 **Input**: Primer recorrido móvil navegable de ServiPronto: Inicio, Explorar, Jorge, Actividad y Perfil; identidad cálida, clara y breve, sin bordes decorativos ni pantallas cargadas.
 
+## Revisión de marca del 30 de noviembre de 2026
+
+Esta revisión actualiza US1, FR-003, FR-012a y FR-017/017a para la demo móvil. El orden de Inicio es buscador, espacio publicitario, categorías y profesionales más contratados esta semana. Un mismo espacio permite alternar entre las piezas de Materiales Tandil y Aqua Sanitarios con sus logos originales. Estas piezas ilustran la experiencia comercial.
+
+Inicio destaca seis categorías. Explorar muestra las once en una lista de banners horizontales de ancho completo, con el nombre a la izquierda y Jorge realizando el oficio a la derecha. Cada oficio tiene su propio dibujo simplificado de Jorge trabajando y su nombre visible. El botón circular central de la barra inferior usa el logo original y abre Jorge. El movimiento de los controles respeta la preferencia del sistema.
+
+La sección semanal muestra hasta cuatro profesionales. Mientras la demo carezca de una fuente de contrataciones semanales, identifica los datos de muestra en el propio bloque. La publicidad se presenta en su propio espacio y no interviene en el orden de los profesionales.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Descubrir servicios desde Inicio (Priority: P1)

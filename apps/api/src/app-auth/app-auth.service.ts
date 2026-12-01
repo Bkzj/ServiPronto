@@ -6,10 +6,13 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../database/prisma.service.js';
 import { PHONE_VERIFICATION_GATEWAY, type PhoneVerificationGateway } from './phone-verification.gateway.js';
 
+// A non-hash sentinel marks accounts with no password credential.
+const socialOnly = 'social-only';
+
 type AppProfile = { id: string; email: string; phone: string };
 type ChallengeResponse = { challengeId: string; expiresAt: Date };
 type ChallengePurpose = 'REGISTRATION' | 'SESSION';
-type IdentityForProfile = AppProfile & { status: 'PENDING_PHONE_VERIFICATION' | 'ACTIVE' | 'SUSPENDED' };
+type IdentityForProfile = AppProfile & { status: 'PENDING_PHONE_VERIFICATION' | 'ACTIVE' | 'SUSPENDED'; registeringProvider: boolean };
 
 @Injectable()
 export class AppAuthService {
@@ -22,12 +25,23 @@ export class AppAuthService {
     @Inject(PHONE_VERIFICATION_GATEWAY) private readonly phoneVerification: PhoneVerificationGateway,
   ) {}
 
-  async beginRegistration(input: { email: string; password: string; phone: string }): Promise<ChallengeResponse> {
+  async beginRegistration(input: { email: string; password: string; phone: string; accountType?: 'CLIENT' | 'PROVIDER' }): Promise<ChallengeResponse> {
+    return this.startRegistration(input, () => hash(input.password, 12), false);
+  }
+
+  beginSocialRegistration(email: string, phone: string, accountType: 'CLIENT' | 'PROVIDER') {
+    return this.startRegistration({ email, phone, accountType }, async () => socialOnly, true);
+  }
+
+  private async startRegistration(input: { email: string; phone: string; accountType?: 'CLIENT' | 'PROVIDER' },
+    passwordHash: () => Promise<string>, social: boolean): Promise<ChallengeResponse> {
     const email = this.normalizeEmail(input.email);
     const phone = this.normalizePhone(input.phone);
     const existing = await this.prisma.appIdentity.findUnique({ where: { email } });
     if (existing) {
-      if (existing.status !== 'PENDING_PHONE_VERIFICATION' || existing.phone !== phone) {
+      if (existing.status !== 'PENDING_PHONE_VERIFICATION' || existing.phone !== phone ||
+          (existing.passwordHash === socialOnly) !== social ||
+          Boolean(existing.registeringProvider) !== (input.accountType === 'PROVIDER')) {
         throw new ConflictException('No se puede iniciar el registro');
       }
       // Un reenvío solo renueva el desafío: nunca reemplaza la contraseña original sin autenticar.
@@ -37,7 +51,7 @@ export class AppAuthService {
     let identity;
     try {
       identity = await this.prisma.appIdentity.create({
-        data: { email, phone, passwordHash: await hash(input.password, 12), status: 'PENDING_PHONE_VERIFICATION' },
+        data: { email, phone, passwordHash: await passwordHash(), status: 'PENDING_PHONE_VERIFICATION', ...(input.accountType === 'PROVIDER' ? { registeringProvider: true } : {}) },
       });
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
@@ -53,11 +67,20 @@ export class AppAuthService {
     }
   }
 
-  async beginSession(emailInput: string, password: string): Promise<ChallengeResponse> {
-    const email = this.normalizeEmail(emailInput);
-    const identity = await this.prisma.appIdentity.findUnique({ where: { email } });
-    const accepted = identity?.status === 'ACTIVE' && await compare(password, identity.passwordHash);
+  async beginSession(identifier: string, password: string, byPhone = false): Promise<ChallengeResponse> {
+    const where = byPhone ? { phone: this.normalizePhone(identifier) } : { email: this.normalizeEmail(identifier) };
+    const identity = await this.prisma.appIdentity.findUnique({ where });
+    const accepted = identity?.status === 'ACTIVE' && identity.passwordHash !== socialOnly && await compare(password, identity.passwordHash);
     if (!identity || !accepted) throw new UnauthorizedException('Credenciales inválidas');
+    return this.createChallenge(identity.id, identity.phone, 'SESSION');
+  }
+
+  async beginSocialSession(verifiedEmail: string): Promise<ChallengeResponse | { registrationRequired: true }> {
+    const identity = await this.prisma.appIdentity.findUnique({ where: { email: verifiedEmail } });
+    if (!identity || (identity.status === 'PENDING_PHONE_VERIFICATION' && identity.passwordHash === socialOnly)) {
+      return { registrationRequired: true };
+    }
+    if (identity.status !== 'ACTIVE') throw new UnauthorizedException('Credenciales inválidas');
     return this.createChallenge(identity.id, identity.phone, 'SESSION');
   }
 
@@ -70,6 +93,7 @@ export class AppAuthService {
         data: { status: 'ACTIVE', phoneVerifiedAt: new Date() },
       });
       if (updated.count !== 1) throw new UnauthorizedException('Código inválido o vencido');
+      if (identity.registeringProvider) await transaction.providerAccount.create({ data: { identityId: identity.id } });
       return { ...identity, status: 'ACTIVE' as const };
     });
     return this.createSession(activeIdentity);

@@ -44,10 +44,17 @@ type ClientAccountQuery = { where: { identityId?: string; id?: string }; include
 
 // Solo reemplaza la persistencia; el contrato HTTP usa módulos, controladores y guards reales.
 export class IsolatedDatabase {
+  async $queryRaw(): Promise<unknown[]> { return []; }
+  readonly providerInterest = { count: async () => 0 };
   private identities = new Map<string, Identity>();
   private challenges = new Map<string, Challenge>();
   private clientAccounts = new Map<string, ClientAccount>();
   private existingProvider: { id: string; identityId: string; status: 'INCOMPLETE' } | null = null;
+  private providers = new Map<string, Record<string, unknown>>();
+  private presentations: Array<Record<string, unknown>> = [];
+  private decisions: Array<Record<string, unknown>> = [];
+  private serviceRequests: Array<Record<string, unknown>> = [];
+  private serviceRequestEvents: Array<Record<string, unknown>> = [];
   private adminPasswordHash = '';
 
   async prepare(): Promise<void> {
@@ -59,6 +66,11 @@ export class IsolatedDatabase {
     this.challenges.clear();
     this.clientAccounts.clear();
     this.existingProvider = null;
+    this.providers.clear();
+    this.presentations = [];
+    this.decisions = [];
+    this.serviceRequests = [];
+    this.serviceRequestEvents = [];
     this.identities.set('identity-fixture', {
       id: 'identity-fixture', email: 'perfil@servipronto.test', phone: clientPhone,
       passwordHash: this.adminPasswordHash, status: 'ACTIVE', phoneVerifiedAt: new Date('2026-09-15T00:00:00Z'),
@@ -87,8 +99,10 @@ export class IsolatedDatabase {
   }
 
   readonly appIdentity = {
-    findUnique: async ({ where }: { where: { email?: string; id?: string; phone?: string } }) =>
-      [...this.identities.values()].find((identity) => identity.email === where.email || identity.id === where.id || identity.phone === where.phone) ?? null,
+    findUnique: async ({ where, include }: { where: { email?: string; id?: string; phone?: string }; include?: { clientAccount?: boolean } }) => {
+      const identity = [...this.identities.values()].find((item) => item.email === where.email || item.id === where.id || item.phone === where.phone);
+      return identity && include?.clientAccount ? { ...identity, clientAccount: this.clientAccounts.get(identity.id) ?? null } : identity ?? null;
+    },
     create: async ({ data }: { data: Omit<Identity, 'id'> }) => {
       if ([...this.identities.values()].some((identity) => identity.phone === data.phone || identity.email === data.email)) {
         throw new Prisma.PrismaClientKnownRequestError('Identidad duplicada', {
@@ -197,13 +211,99 @@ export class IsolatedDatabase {
   }
 
   readonly serviceCategory = {
-    findUnique: async ({ where }: { where: { id?: string } }) =>
-      where.id === 'plomeria' ? { id: 'plomeria', name: 'Plomería', enabled: true } : null,
+    findUnique: async ({ where }: { where: { id?: string } }) => {
+      if (where.id === 'plomeria' || where.id === '7b811fec-d0fa-4fa3-b146-e3fdca911f3d') return { id: where.id, name: 'Plomería', slug: 'plomeria', enabled: true };
+      if (where.id === 'ef216d73-a417-4127-9a21-d7be3fb78fc9') return { id: where.id, name: 'Clases', slug: 'clases-particulares', enabled: true };
+      if (where.id === '48261a07-3ed3-4ae0-9f60-d8457f29e491') return { id: where.id, name: 'Inactiva', slug: 'inactiva', enabled: false };
+      return null;
+    },
     findFirst: async ({ where }: { where: { id?: string; enabled?: boolean } }) =>
       where.id === 'plomeria' && where.enabled !== false
         ? { id: 'plomeria', name: 'Plomería', enabled: true }
         : null,
   };
+
+  readonly providerAccount = {
+    findUnique: async ({ where, include }: { where: { identityId?: string; id?: string }; include?: { initialCategory?: boolean; reviewDecisions?: unknown } }) => {
+      const account = [...this.providers.values()].find((p) => (where.identityId !== undefined && p.identityId === where.identityId) || (where.id !== undefined && p.id === where.id));
+      if (!account) return null;
+      const result = { ...account };
+      if (include?.initialCategory) result.initialCategory = await this.serviceCategory.findUnique({ where: { id: account.initialCategoryId as string } });
+      if (include?.reviewDecisions) result.reviewDecisions = this.decisions.filter((d) => d.providerId === account.id);
+      return result;
+    },
+    findMany: async () => [...this.providers.values()].filter((p) => p.status === 'IN_REVIEW').map((p) => ({ ...p, presentations: this.presentations.filter((v) => v.providerId === p.id) })),
+    upsert: async ({ where, create, update }: { where: { identityId: string }; create: Record<string, unknown>; update: Record<string, unknown> }) => {
+      let account = this.providers.get(where.identityId);
+      const defined = (value: Record<string, unknown>) => Object.fromEntries(Object.entries(value).filter(([, item]) => item !== undefined));
+      if (account) Object.assign(account, defined(update));
+      else {
+        account = { id: randomUUID(), status: 'INCOMPLETE', firstName: null, lastName: null, initialCategoryId: null, tasks: [], modality: null, coverage: null, availability: null, experience: null, indicativePrice: null, hourlyRate: null, presentationVersion: 0, submittedAt: null, ...defined(create) };
+        this.providers.set(where.identityId, account);
+      }
+      return account;
+    },
+    update: async ({ where, data }: { where: { id: string }; data: Record<string, unknown> }) => {
+      const account = [...this.providers.values()].find((p) => p.id === where.id);
+      if (!account) throw new Error('Proveedor inexistente');
+      Object.assign(account, data);
+      return account;
+    },
+    updateMany: async ({ where, data }: { where: { id: string; status: string; presentationVersion: number }; data: Record<string, unknown> }) => {
+      const account = [...this.providers.values()].find((p) => p.id === where.id && p.status === where.status && p.presentationVersion === where.presentationVersion);
+      if (!account) return { count: 0 };
+      Object.assign(account, data);
+      return { count: 1 };
+    },
+  };
+
+  readonly providerPresentation = {
+    create: async ({ data }: { data: Record<string, unknown> }) => {
+      const presentation = { id: randomUUID(), ...data };
+      this.presentations.push(presentation);
+      return presentation;
+    },
+    findUnique: async ({ where }: { where: { providerId_version: { providerId: string; version: number } } }) =>
+      this.presentations.find((p) => p.providerId === where.providerId_version.providerId && p.version === where.providerId_version.version) ?? null,
+  };
+
+  readonly providerReviewDecision = {
+    create: async ({ data }: { data: Record<string, unknown> }) => {
+      const decision = { id: randomUUID(), createdAt: new Date(), ...data };
+      this.decisions.push(decision);
+      return decision;
+    },
+  };
+
+  readonly serviceRequest = {
+    findUnique: async ({ where }: { where: { clientId_idempotencyKey: { clientId: string; idempotencyKey: string } } }) =>
+      this.serviceRequests.find((entry) => entry.clientId === where.clientId_idempotencyKey.clientId && entry.idempotencyKey === where.clientId_idempotencyKey.idempotencyKey) ?? null,
+    create: async ({ data }: { data: Record<string, unknown> }) => {
+      const entry = { id: randomUUID(), status: 'SUBMITTED', createdAt: new Date(), ...data };
+      this.serviceRequests.push(entry);
+      return entry;
+    },
+    findFirst: async ({ where }: { where: { id: string; clientId: string } }) =>
+      this.serviceRequests.find((entry) => entry.id === where.id && entry.clientId === where.clientId) ?? null,
+    findMany: async ({ where, take }: { where: { clientId: string }; take: number }) =>
+      this.serviceRequests.filter((entry) => entry.clientId === where.clientId).slice(0, take),
+    updateMany: async ({ where, data }: { where: { id: string; clientId: string; status: string }; data: Record<string, unknown> }) => {
+      const entry = this.serviceRequests.find((row) => row.id === where.id && row.clientId === where.clientId && row.status === where.status);
+      if (!entry) return { count: 0 };
+      Object.assign(entry, data);
+      return { count: 1 };
+    },
+  };
+
+  readonly serviceRequestEvent = {
+    create: async ({ data }: { data: Record<string, unknown> }) => {
+      const event = { id: randomUUID(), ...data };
+      this.serviceRequestEvents.push(event);
+      return event;
+    },
+  };
+
+  serviceRequestEventCount(): number { return this.serviceRequestEvents.length; }
 
   async $transaction<T>(operation: (transaction: IsolatedDatabase) => Promise<T>): Promise<T> {
     return operation(this);
@@ -236,7 +336,7 @@ export class RoleOnboardingFixture {
       .compile();
     this.app = module.createNestApplication();
     this.app.setGlobalPrefix('api/v1');
-    this.app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
+    this.app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
     await this.app.init();
   }
 

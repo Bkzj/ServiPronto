@@ -1,0 +1,67 @@
+openapi: 3.1.0
+info:
+  title: Direcciones guardadas de ServiPronto
+  version: 0.1.0
+paths:
+  /api/v1/saved-addresses:
+    get:
+      summary: Lista las direcciones privadas de la cuenta Cliente autenticada
+      security: [{ AppBearer: [] }]
+      responses:
+        '200': { description: Lista de direcciones propias }
+        '401': { description: Sesión inválida }
+        '409': { description: Cuenta Cliente inexistente }
+    post:
+      summary: Guarda una dirección para su uso posterior
+      security: [{ AppBearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Address' }
+      responses:
+        '201': { description: Dirección creada }
+        '400': { description: Datos inválidos o campos desconocidos }
+        '401': { description: Sesión inválida }
+        '409': { description: Cuenta Cliente inexistente }
+  /api/v1/saved-addresses/{id}:
+    put:
+      summary: Reemplaza una dirección propia sin modificar solicitudes anteriores
+      security: [{ AppBearer: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Address' }
+      responses:
+        '200': { description: Dirección actualizada }
+        '400': { description: Identificador o datos inválidos }
+        '401': { description: Sesión inválida }
+        '404': { description: Dirección inexistente o ajena }
+        '409': { description: Cuenta Cliente inexistente o conflicto transaccional }
+    delete:
+      summary: Elimina una dirección propia, sin modificar solicitudes anteriores
+      security: [{ AppBearer: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '204': { description: Dirección eliminada }
+        '400': { description: Identificador inválido }
+        '401': { description: Sesión inválida }
+        '404': { description: Dirección inexistente o ajena }
+components:
+  securitySchemes:
+    AppBearer: { type: http, scheme: bearer, bearerFormat: JWT }
+  schemas:
+    Address:
+      type: object
+      additionalProperties: false
+      required: [label, street, number, city]
+      properties:
+        label: { type: string, maxLength: 80, pattern: '\S' }
+        street: { type: string, maxLength: 120, pattern: '\S' }
+        number: { type: string, maxLength: 120, pattern: '\S' }
+        city: { type: string, maxLength: 120, pattern: '\S' }
+        instructions: { type: string, maxLength: 500 }

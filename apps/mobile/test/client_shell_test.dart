@@ -2,11 +2,30 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:servipronto/src/app.dart';
 import 'package:servipronto/src/features/client_shell/client_shell.dart';
+import 'package:servipronto/src/features/client_shell/home_sponsors.dart';
+import 'package:servipronto/src/features/client_shell/category_tiles.dart';
+import 'package:servipronto/src/features/client_shell/weekly_professionals.dart';
 import 'package:servipronto/src/theme/app_theme.dart';
 
 Widget subject() => const MaterialApp(home: ClientShell());
 
 void main() {
+  testWidgets('Inicio limita el catálogo y el banner cambia solo', (
+    tester,
+  ) async {
+    await tester.pumpWidget(subject());
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(find.byType(ServiceCategoryBanner), findsNWidgets(4));
+    expect(find.bySemanticsLabel('Materiales Tandil'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 6));
+    await tester.pumpAndSettle();
+    expect(find.bySemanticsLabel('Aqua Sanitarios'), findsOneWidget);
+    await tester.tap(find.text('Ver más'));
+    await tester.pumpAndSettle();
+    expect(find.text('Todas las categorías'), findsOneWidget);
+  });
+
   testWidgets('opens in Inicio and exposes the five client destinations', (
     tester,
   ) async {
@@ -57,15 +76,31 @@ void main() {
   });
 
   testWidgets(
-    'Inicio offers a manual search, a ServiPronto prompt and highlights',
+    'Inicio shows the local sponsors, illustrated categories and four sample professionals',
     (tester) async {
       await tester.pumpWidget(subject());
 
       expect(find.byType(TextField), findsOneWidget);
-      expect(find.text('Novedades de ServiPronto'), findsOneWidget);
-      expect(find.text('Servicios destacados'), findsOneWidget);
+      expect(find.bySemanticsLabel('Materiales Tandil'), findsOneWidget);
+      await tester.tap(find.byTooltip('Ver publicidad de Aqua Sanitarios'));
+      await tester.pumpAndSettle();
+      expect(find.bySemanticsLabel('Aqua Sanitarios'), findsOneWidget);
+      expect(find.text('Categorías'), findsOneWidget);
       expect(find.text('Plomería'), findsWidgets);
-      expect(find.text('Limpieza'), findsWidgets);
+      await tester.scrollUntilVisible(
+        find.text('Diego Méndez'),
+        180,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('Más contratados esta semana'), findsOneWidget);
+      expect(find.text('Contrataciones · datos de muestra'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(WeeklyProfessionals),
+          matching: find.byType(CircleAvatar),
+        ),
+        findsNWidgets(4),
+      );
     },
   );
 
@@ -78,13 +113,41 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Todas las categorías'), findsOneWidget);
-      expect(find.text('Electricidad'), findsOneWidget);
+      expect(find.text('Electricidad').hitTestable(), findsNothing);
+      await tester.tap(find.text('Instalaciones y reparaciones'));
+      await tester.pumpAndSettle();
+      expect(find.text('Electricidad').hitTestable(), findsOneWidget);
 
       await tester.enterText(find.byType(TextField), 'cerrajería');
       await tester.pumpAndSettle();
 
       expect(find.text('No encontramos una categoría'), findsOneWidget);
       expect(find.text('Hablar con Jorge'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'sponsor paging remains usable with large text on a narrow phone',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(320, 590));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: MediaQuery(
+            data: MediaQueryData(textScaler: TextScaler.linear(3)),
+            child: Scaffold(
+              body: Padding(
+                padding: EdgeInsets.symmetric(horizontal: 20),
+                child: HomeSponsors(),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.byTooltip('Ver publicidad de Aqua Sanitarios'));
+      await tester.pumpAndSettle();
+      expect(find.bySemanticsLabel('Aqua Sanitarios'), findsOneWidget);
+      expect(tester.takeException(), isNull);
     },
   );
 
@@ -98,31 +161,37 @@ void main() {
     expect(find.text('Explorar categorías'), findsOneWidget);
     expect(find.text('Buscar un servicio'), findsOneWidget);
 
+    await tester.ensureVisible(find.text('Explorar categorías'));
     await tester.tap(find.text('Explorar categorías'));
     await tester.pumpAndSettle();
     expect(find.text('Todas las categorías'), findsOneWidget);
   });
 
-  testWidgets('Actividad shows a sample pending state and useful explore action', (
-    tester,
-  ) async {
-    await tester.pumpWidget(subject());
+  testWidgets(
+    'Actividad shows a sample pending state and useful explore action',
+    (tester) async {
+      await tester.pumpWidget(subject());
 
-    await tester.tap(find.bySemanticsLabel('Ir a Actividad'));
-    await tester.pumpAndSettle();
+      await tester.tap(find.bySemanticsLabel('Ir a Actividad'));
+      await tester.pumpAndSettle();
 
-    expect(find.text('Muestra: coordiná tu visita'), findsOneWidget);
-    await tester.scrollUntilVisible(
-      find.text('Todavía no terminaste servicios'),
-      200,
-    );
-    expect(find.text('Todavía no terminaste servicios'), findsOneWidget);
-    expect(find.text('Explorar servicios'), findsOneWidget);
+      expect(find.text('Muestra: coordiná tu visita'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Todavía no terminaste servicios'),
+        200,
+      );
+      expect(find.text('Todavía no terminaste servicios'), findsOneWidget);
+      await tester.scrollUntilVisible(find.text('Explorar servicios'), 200);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Explorar servicios'));
+      await tester.pumpAndSettle();
+      expect(find.text('Explorar servicios'), findsOneWidget);
 
-    await tester.tap(find.text('Explorar servicios'));
-    await tester.pumpAndSettle();
-    expect(find.text('Todas las categorías'), findsOneWidget);
-  });
+      await tester.tap(find.text('Explorar servicios'));
+      await tester.pumpAndSettle();
+      expect(find.text('Todas las categorías'), findsOneWidget);
+    },
+  );
 
   testWidgets('Perfil shows gradual progress and its next step', (
     tester,
@@ -176,7 +245,7 @@ void main() {
 
     await tester.pumpWidget(const ServiProntoApp());
 
-    final context = tester.element(find.text('Tu correo'));
+    final context = tester.element(find.text('Elegí cómo querés ingresar'));
     expect(Theme.of(context).brightness, Brightness.dark);
     expect(
       Theme.of(context).scaffoldBackgroundColor,

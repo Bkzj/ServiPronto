@@ -36,3 +36,8 @@ button:disabled { opacity: .6; cursor: wait; }
 .module-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 13px; }.module-grid article { padding: 20px; border: 1px solid var(--border); border-radius: 25px; background: var(--surface); }.module-grid article > div { display: flex; align-items: center; gap: 8px; }.module-grid small { color: var(--muted); font-weight: 700; }.module-dot { width: 8px; height: 8px; border-radius: 50%; background: #a4afbc; }.module-dot.foundation { background: #19a974; }.module-grid h3 { margin: 22px 0 8px; }.module-grid p { margin: 0; min-height: 48px; color: var(--muted); font-size: .88rem; line-height: 1.5; }
 @media (max-width: 1040px) { .login-page { grid-template-columns: 1fr; }.welcome-panel { display: none; }.summary-grid, .module-grid { grid-template-columns: repeat(2, 1fr); } }
 @media (max-width: 720px) { .app-shell { grid-template-columns: 1fr; }.app-shell aside { position: static; height: auto; }.app-shell nav, .sidebar-profile { display: none; }.dashboard header { display: grid; }.summary-grid, .module-grid { grid-template-columns: 1fr; }.login-panel { padding: 28px 22px; }.dashboard { padding: 30px 20px 60px; } }
+.provider-review {background: var(--surface, white); padding: 1rem 1.25rem; border-radius: 1rem; margin-block: .75rem}
+.provider-review summary {cursor: pointer; font-weight: 700}
+.provider-review form {display: grid; gap: .75rem; max-width: 32rem}
+.provider-review label {display: grid; gap: .3rem}
+.provider-review :is(select,textarea) {font: inherit; padding: .65rem; border-radius: .6rem}

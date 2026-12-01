@@ -1,12 +1,15 @@
 import { UnauthorizedException, type ExecutionContext } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { describe, expect, it } from 'vitest';
+import { vi } from 'vitest';
+import type { PrismaService } from '../database/prisma.service.js';
 import { AppAuthGuard, type AppRequest } from './app-auth.guard.js';
 
 describe('AppAuthGuard', () => {
   const secret = 'a-test-secret-with-at-least-32-characters';
   const jwt = new JwtService({ secret });
-  const guard = new AppAuthGuard(jwt);
+  const findUnique = vi.fn().mockResolvedValue({ status: 'ACTIVE', phoneVerifiedAt: new Date(), email: 'persona@example.com' });
+  const guard = new AppAuthGuard(jwt, { appIdentity: { findUnique } } as unknown as PrismaService);
 
   function contextFor(authorization?: string): { context: ExecutionContext; request: AppRequest } {
     const request = { headers: authorization ? { authorization } : {} } as AppRequest;
@@ -20,6 +23,16 @@ describe('AppAuthGuard', () => {
 
     await expect(guard.canActivate(context)).resolves.toBe(true);
     expect(request.appSession).toEqual({ identityId: 'identity-1', email: 'persona@example.com' });
+  });
+
+  it('rechaza identidad suspendida o sin teléfono verificado aunque el token sea válido', async () => {
+    const token = await jwt.signAsync({ sub: 'identity-1', email: 'persona@example.com', role: 'APP' }, { expiresIn: '30m' });
+    for (const identity of [{ status: 'SUSPENDED', phoneVerifiedAt: new Date() }, { status: 'ACTIVE', phoneVerifiedAt: null }, null]) {
+      findUnique.mockResolvedValueOnce(identity);
+      const { context, request } = contextFor(`Bearer ${token}`);
+      await expect(guard.canActivate(context)).rejects.toBeInstanceOf(UnauthorizedException);
+      expect(request.appSession).toBeUndefined();
+    }
   });
 
   it('rechaza un JWT administrativo aunque comparta secreto de firma', async () => {

@@ -8,6 +8,8 @@ import { LocalPhoneVerificationGateway } from './local-phone-verification.gatewa
 import { PHONE_VERIFICATION_GATEWAY } from './phone-verification.gateway.js';
 import { UnconfiguredPhoneVerificationGateway } from './unconfigured-phone-verification.gateway.js';
 
+import { SocialIdentityVerifier } from './social-identity.verifier.js';
+
 @Module({
   controllers: [AppAuthController],
   imports: [JwtModule.registerAsync({
@@ -17,6 +19,7 @@ import { UnconfiguredPhoneVerificationGateway } from './unconfigured-phone-verif
   providers: [
     AppAuthService,
     AppAuthGuard,
+    SocialIdentityVerifier,
     {
       provide: PHONE_VERIFICATION_GATEWAY,
       inject: [ConfigService],

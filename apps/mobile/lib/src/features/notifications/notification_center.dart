@@ -3,7 +3,8 @@ import 'package:flutter/material.dart';
 import 'notification_preferences.dart';
 
 class NotificationCenter extends StatefulWidget {
-  const NotificationCenter({super.key});
+  const NotificationCenter({super.key, this.showSamples = true});
+  final bool showSamples;
 
   static const sampleTitles = [
     'Tu solicitud fue enviada',
@@ -16,16 +17,19 @@ class NotificationCenter extends StatefulWidget {
 
 class _NotificationCenterState extends State<NotificationCenter> {
   final _preferences = NotificationPreferenceStore();
-  final _notices = <_LocalNotice>[
-    const _LocalNotice(
-      title: 'Tu solicitud fue enviada',
-      message: 'Cuando haya una novedad, te la vamos a mostrar acá.',
-    ),
-    const _LocalNotice(
-      title: 'Jorge te dejó una recomendación',
-      message: 'Podés volver a la conversación cuando quieras.',
-    ),
-  ];
+  late final _notices = !widget.showSamples
+      ? <_LocalNotice>[]
+      : <_LocalNotice>[
+          const _LocalNotice(
+            title: 'Tu solicitud fue enviada',
+            message: 'Cuando haya una novedad, te la vamos a mostrar acá.',
+          ),
+          const _LocalNotice(
+            title: 'Jorge te dejó una recomendación',
+            message: 'Podés volver a la conversación cuando quieras.',
+            fromJorge: true,
+          ),
+        ];
 
   void _markAsRead(int index) {
     setState(() => _notices[index] = _notices[index].copyWith(isRead: true));
@@ -93,7 +97,9 @@ class _NotificationCenterState extends State<NotificationCenter> {
                 itemBuilder: (context, listIndex) {
                   final (noticeIndex, notice) = unread[listIndex];
                   return Material(
-                    color: colors.surfaceContainerHighest,
+                    color: notice.fromJorge
+                        ? colors.secondaryContainer
+                        : colors.primaryContainer,
                     shape: ContinuousRectangleBorder(
                       borderRadius: BorderRadius.circular(28),
                     ),
@@ -111,19 +117,36 @@ class _NotificationCenterState extends State<NotificationCenter> {
                             child: Row(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Icon(
-                                  Icons.notifications_active_rounded,
-                                  color: colors.secondary,
-                                ),
+                                if (notice.fromJorge)
+                                  ClipOval(
+                                    child: Image.asset(
+                                      'assets/brand/jorge.png',
+                                      width: 48,
+                                      height: 48,
+                                      excludeFromSemantics: true,
+                                    ),
+                                  )
+                                else
+                                  CircleAvatar(
+                                    radius: 24,
+                                    backgroundColor: colors.surface,
+                                    child: Icon(
+                                      Icons.assignment_turned_in_outlined,
+                                      color: colors.primary,
+                                    ),
+                                  ),
                                 const SizedBox(width: 14),
                                 Expanded(
                                   child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
                                     children: [
                                       Text(
                                         notice.title,
                                         style: theme.textTheme.titleMedium
-                                            ?.copyWith(fontWeight: FontWeight.w800),
+                                            ?.copyWith(
+                                              fontWeight: FontWeight.w800,
+                                            ),
                                       ),
                                       const SizedBox(height: 4),
                                       Text(
@@ -133,10 +156,11 @@ class _NotificationCenterState extends State<NotificationCenter> {
                                       const SizedBox(height: 10),
                                       Text(
                                         'Sin leer',
-                                        style: theme.textTheme.labelLarge?.copyWith(
-                                          color: colors.primary,
-                                          fontWeight: FontWeight.w800,
-                                        ),
+                                        style: theme.textTheme.labelLarge
+                                            ?.copyWith(
+                                              color: colors.primary,
+                                              fontWeight: FontWeight.w800,
+                                            ),
                                       ),
                                     ],
                                   ),
@@ -168,15 +192,18 @@ class _LocalNotice {
     required this.title,
     required this.message,
     this.isRead = false,
+    this.fromJorge = false,
   });
 
   final String title;
   final String message;
   final bool isRead;
+  final bool fromJorge;
 
   _LocalNotice copyWith({bool? isRead}) => _LocalNotice(
     title: title,
     message: message,
     isRead: isRead ?? this.isRead,
+    fromJorge: fromJorge,
   );
 }

@@ -7,6 +7,7 @@ import { z } from 'zod'
 import { getAdminModules } from './api/admin'
 import { loginAdmin, type AdminProfile } from './api/auth'
 import './App.css'
+import { ProviderReviews } from './ProviderReviews'
 
 const loginSchema = z.object({
   email: z.email('Ingresá un correo válido.'),
@@ -90,6 +91,7 @@ function Dashboard({ session, onLogout }: { session: { token: string; profile: A
           <article><span>Rol de acceso</span><strong>Admin</strong><small>cuenta protegida y autorizada</small></article>
           <article className="jorge-card"><Sparkles /><span>Jorge</span><strong>Base lista</strong><small>independiente del proveedor de IA</small></article>
         </section>
+        <ProviderReviews token={session.token} adminId={session.profile.id} />
         <section className="modules-section" id="modules">
           <div className="section-title"><div><span className="eyebrow">Arquitectura del producto</span><h2>Módulos de ServiPronto</h2></div><p>{modules.data?.modules.length ?? 0} áreas definidas</p></div>
           {modules.isError && <div className="form-error" role="alert">No pudimos cargar los módulos.</div>}

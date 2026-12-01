@@ -1,0 +1,144 @@
+openapi: 3.1.0
+info:
+  title: Oportunidades de prueba ServiPronto
+  version: 0.1.0
+  description: Contrato preparado, cerrado por defecto y deshabilitado en producción. No asigna, contrata ni cobra.
+paths:
+  /api/v1/opportunities/publication-consent:
+    get:
+      security: [{ AppBearer: [] }]
+      summary: Texto y versión vigentes para la confirmación explícita
+      responses:
+        '200':
+          description: Texto y versión de consentimiento
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [version, text]
+                additionalProperties: false
+                properties:
+                  version: { type: string, const: v1 }
+                  text: { type: string }
+        '401': { description: Sesión inválida }
+        '503': { description: Difusión deshabilitada }
+  /api/v1/opportunities:
+    get:
+      security: [{ AppBearer: [] }]
+      summary: Consulta oportunidades compatibles de un proveedor aprobado
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 50 } }
+        - { name: cursor, in: query, description: Cursor opaco vinculado a la identidad, schema: { type: string } }
+      responses:
+        '200':
+          description: Página de datos mínimos y cursor opaco opcional; una página vacía puede incluir cursor si se agotó el límite de exploración.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, nextCursor]
+                additionalProperties: false
+                properties:
+                  items:
+                    type: array
+                    maxItems: 50
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required: [id, category, timing, modality, scheduledStart, scheduledEnd, city, createdAt]
+                      properties:
+                        id: { type: string, format: uuid }
+                        category: { type: string }
+                        timing: { enum: [URGENT, SCHEDULED] }
+                        modality: { enum: [AT_HOME, ONLINE] }
+                        scheduledStart: { type: [string, 'null'], format: date-time }
+                        scheduledEnd: { type: [string, 'null'], format: date-time }
+                        city: { type: [string, 'null'] }
+                        createdAt: { type: string, format: date-time }
+                  nextCursor: { type: [string, 'null'] }
+        '400': { description: Paginación inválida }
+        '401': { description: Sesión inválida }
+        '403': { description: Proveedor no habilitado }
+        '503': { description: Difusión deshabilitada }
+  /api/v1/opportunities/{id}/publish:
+    post:
+      security: [{ AppBearer: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [confirmed, version]
+              properties:
+                confirmed: { const: true }
+                version: { const: v1 }
+      responses:
+        '200': { description: Consentimiento registrado, sin contratación }
+        '400': { description: Consentimiento inválido }
+        '404': { description: Solicitud no encontrada }
+        '409': { description: Estado incompatible }
+        '503': { description: Difusión deshabilitada }
+  /api/v1/opportunities/{id}/revoke:
+    post:
+      security: [{ AppBearer: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        '200': { description: Publicación revocada o ya revocada }
+        '404': { description: Solicitud no encontrada }
+        '409': { description: La solicitud tiene intereses o no puede revocarse }
+        '503': { description: Difusión deshabilitada }
+  /api/v1/opportunities/{id}/interest:
+    post:
+      security: [{ AppBearer: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        '200': { description: Interés no vinculante registrado o existente }
+        '403': { description: Proveedor no habilitado }
+        '404': { description: Oportunidad no encontrada }
+        '503': { description: Difusión deshabilitada }
+  /api/v1/opportunities/{id}/interests:
+    get:
+      security: [{ AppBearer: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        '200': { description: Intereses visibles únicamente al titular }
+        '404': { description: Solicitud no encontrada }
+        '503': { description: Difusión deshabilitada }
+  /api/v1/opportunities/{id}/my-interest:
+    get:
+      security: [{ AppBearer: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        '200': { description: Identificador y fecha del interés del proveedor autenticado }
+        '403': { description: Proveedor no habilitado }
+        '404': { description: Interés no encontrado }
+        '503': { description: Difusión deshabilitada }
+  /api/v1/admin/categories/{id}/opportunities-authorization:
+    patch:
+      security: [{ AdminBearer: [] }]
+      summary: Autoriza o revoca la difusión para una categoría con auditoría
+      description: Esta autorización no habilita la difusión en producción, que permanece bloqueada.
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [enabled]
+              additionalProperties: false
+              properties:
+                enabled: { type: boolean }
+                reason: { type: string, maxLength: 500 }
+      responses:
+        '200': { description: Estado actual de autorización }
+        '400': { description: Datos inválidos }
+        '401': { description: Sesión administrativa inválida }
+        '404': { description: Categoría no encontrada }
+components:
+  securitySchemes:
+    AppBearer: { type: http, scheme: bearer, bearerFormat: JWT }
+    AdminBearer: { type: http, scheme: bearer, bearerFormat: JWT }

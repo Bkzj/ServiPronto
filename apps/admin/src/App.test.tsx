@@ -35,4 +35,33 @@ describe('administrative access', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Ingresar' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('El correo o la contraseña no son válidos.')
   })
+
+  it('envía una decisión sobre la versión revisada y actualiza la bandeja', async () => {
+    let pending = true
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      let data: unknown
+      if (url.endsWith('/auth/login')) data = { accessToken: 'fixture', profile: { id: '1', email: 'admin@example.test', displayName: 'Admin' } }
+      else if (url.endsWith('/decision')) {
+        expect(JSON.parse(String(init?.body))).toEqual({ status: 'CHANGES_REQUIRED', presentationVersion: 2, reason: 'Aclarar cobertura' })
+        pending = false
+        data = {}
+      } else if (url.endsWith('/provider-reviews')) data = { providers: pending ? [{ id: 'provider', presentations: [{
+        version: 2, firstName: 'Ana', lastName: 'Paz', categoryName: 'Plomería', tasks: ['Canillas'], coverage: { city: 'Tandil' }, experience: '3 años', hourlyRate: '1200', indicativePrice: null,
+      }] }] : [] }
+      else data = { modules: [] }
+      return { ok: true, json: async () => data }
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    renderApp()
+    await userEvent.type(screen.getByLabelText('Correo electrónico'), 'admin@example.test')
+    await userEvent.type(screen.getByLabelText('Contraseña'), 'fixture')
+    await userEvent.click(screen.getByRole('button', { name: 'Ingresar' }))
+    await userEvent.click(await screen.findByText('Ana Paz · Plomería'))
+    await userEvent.selectOptions(screen.getByLabelText('Decisión'), 'CHANGES_REQUIRED')
+    expect(screen.getByRole('button', { name: 'Confirmar decisión' })).toBeDisabled()
+    await userEvent.type(screen.getByLabelText(/Motivo/), 'Aclarar cobertura')
+    await userEvent.click(screen.getByRole('button', { name: 'Confirmar decisión' }))
+    expect(await screen.findByText('No hay presentaciones pendientes.')).toBeInTheDocument()
+  })
 })

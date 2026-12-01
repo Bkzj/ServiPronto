@@ -9,6 +9,9 @@ const validInput = {
 };
 
 describe('validateEnvironment', () => {
+  it('mantiene oportunidades deshabilitadas por defecto', () => {
+    expect(validateEnvironment(validInput).OPPORTUNITIES_TEST_ENABLED).toBe('false');
+  });
   it('deja deshabilitado el adaptador local por defecto', () => {
     expect(validateEnvironment({ ...validInput, NODE_ENV: 'development' }).PHONE_VERIFICATION_LOCAL_ENABLED).toBe(false);
   });

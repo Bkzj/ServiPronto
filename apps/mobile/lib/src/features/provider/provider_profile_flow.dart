@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 
+import '../client_shell/category_tiles.dart';
+import 'provider_theme.dart';
+
 enum _ProviderStep {
   category,
   tasks,
@@ -74,7 +77,9 @@ class _ProviderProfileFlowState extends State<ProviderProfileFlow> {
   void _edit(_ProviderStep step) => setState(() => _step = step);
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ProviderTheme(builder: _buildFlow);
+
+  Widget _buildFlow(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     return Scaffold(
       body: SafeArea(
@@ -86,20 +91,45 @@ class _ProviderProfileFlowState extends State<ProviderProfileFlow> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text(
-                    'ServiPronto',
-                    style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                      color: colors.secondary,
-                      fontWeight: FontWeight.w900,
-                    ),
+                  Row(
+                    children: [
+                      const ClipOval(
+                        child: Image(
+                          image: AssetImage('assets/brand/jorge.png'),
+                          width: 44,
+                          height: 44,
+                          excludeFromSemantics: true,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          'Perfil profesional',
+                          style: Theme.of(context).textTheme.titleLarge
+                              ?.copyWith(color: colors.primary),
+                        ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: 28),
+                  const SizedBox(height: 16),
+                  LinearProgressIndicator(
+                    value: (_step.index + 1) / _ProviderStep.values.length,
+                    semanticsLabel: 'Progreso del perfil',
+                    semanticsValue:
+                        'Paso ${_step.index + 1} de ${_ProviderStep.values.length}',
+                    backgroundColor: colors.primaryContainer,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  const SizedBox(height: 24),
                   AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 180),
+                    duration: MediaQuery.disableAnimationsOf(context)
+                        ? Duration.zero
+                        : const Duration(milliseconds: 160),
                     child: switch (_step) {
                       _ProviderStep.category => _SelectionStep(
                         key: const ValueKey('provider-category'),
                         eyebrow: 'Primer paso',
+                        illustrated: true,
                         title: 'Tu servicio principal',
                         help: 'Después podés sumar otros.',
                         options: const [
@@ -111,7 +141,8 @@ class _ProviderProfileFlowState extends State<ProviderProfileFlow> {
                           'Clases particulares',
                         ],
                         selected: _category,
-                        onSelected: (value) => setState(() => _category = value),
+                        onSelected: (value) =>
+                            setState(() => _category = value),
                         actionLabel: 'Continuar',
                         onContinue: _continue,
                       ),
@@ -131,9 +162,14 @@ class _ProviderProfileFlowState extends State<ProviderProfileFlow> {
                         eyebrow: 'Servicio · $_category',
                         title: '¿Cómo trabajás?',
                         help: 'Elegí la modalidad principal.',
-                        options: const ['A domicilio', 'Online', 'En mi espacio'],
+                        options: const [
+                          'A domicilio',
+                          'Online',
+                          'En mi espacio',
+                        ],
                         selected: _modality,
-                        onSelected: (value) => setState(() => _modality = value),
+                        onSelected: (value) =>
+                            setState(() => _modality = value),
                         actionLabel: 'Continuar',
                         onContinue: _continue,
                       ),
@@ -244,9 +280,9 @@ class _StepFrame extends StatelessWidget {
         header: true,
         child: Text(
           title,
-          style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-            fontWeight: FontWeight.w900,
-          ),
+          style: Theme.of(
+            context,
+          ).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w900),
         ),
       ),
       const SizedBox(height: 8),
@@ -263,6 +299,7 @@ class _SelectionStep extends StatelessWidget {
     required this.eyebrow,
     required this.title,
     required this.help,
+    this.illustrated = false,
     required this.options,
     required this.selected,
     required this.onSelected,
@@ -273,6 +310,7 @@ class _SelectionStep extends StatelessWidget {
   final String eyebrow;
   final String title;
   final String help;
+  final bool illustrated;
   final List<String> options;
   final String? selected;
   final ValueChanged<String> onSelected;
@@ -290,6 +328,11 @@ class _SelectionStep extends StatelessWidget {
         for (final option in options) ...[
           _SelectionTile(
             label: option,
+            category: illustrated
+                ? sampleCategories.firstWhere(
+                    (category) => category.matches(option),
+                  )
+                : null,
             selected: selected == option,
             onTap: () => onSelected(option),
           ),
@@ -304,11 +347,13 @@ class _SelectionStep extends StatelessWidget {
 
 class _SelectionTile extends StatelessWidget {
   const _SelectionTile({
+    required this.category,
     required this.label,
     required this.selected,
     required this.onTap,
   });
 
+  final SampleCategory? category;
   final String label;
   final bool selected;
   final VoidCallback onTap;
@@ -321,10 +366,11 @@ class _SelectionTile extends StatelessWidget {
       selected: selected,
       label: label,
       child: Material(
-        color: selected
-            ? colors.secondaryContainer
-            : colors.surfaceContainerHighest,
-        shape: ContinuousRectangleBorder(borderRadius: BorderRadius.circular(30)),
+        color: selected ? colors.primaryContainer : colors.surface,
+        clipBehavior: Clip.antiAlias,
+        shape: ContinuousRectangleBorder(
+          borderRadius: BorderRadius.circular(30),
+        ),
         child: InkWell(
           onTap: onTap,
           customBorder: ContinuousRectangleBorder(
@@ -344,7 +390,24 @@ class _SelectionTile extends StatelessWidget {
                       ),
                     ),
                   ),
-                  if (selected) Icon(Icons.check_circle, color: colors.secondary),
+                  if (category != null) ...[
+                    const SizedBox(width: 8),
+                    Image.asset(
+                      category!.asset,
+                      width: 66,
+                      height: 50,
+                      fit: BoxFit.contain,
+                      excludeFromSemantics: true,
+                    ),
+                  ],
+                  const SizedBox(width: 8),
+                  Icon(
+                    selected
+                        ? Icons.check_circle_rounded
+                        : Icons.radio_button_unchecked_rounded,
+                    color: selected ? colors.primary : colors.outline,
+                    size: 22,
+                  ),
                 ],
               ),
             ),
@@ -397,11 +460,6 @@ class _TextStep extends StatelessWidget {
             labelText: label,
             hintText: hint,
             prefixText: prefix,
-            filled: true,
-            fillColor: Theme.of(context).colorScheme.surfaceContainerHighest,
-            border: InputBorder.none,
-            enabledBorder: InputBorder.none,
-            focusedBorder: InputBorder.none,
           ),
         ),
         const SizedBox(height: 28),
@@ -437,25 +495,13 @@ class _ExperienceStep extends StatelessWidget {
           decoration: InputDecoration(
             labelText: 'Experiencia',
             hintText: 'Ej.: 8 años',
-            filled: true,
-            fillColor: Theme.of(context).colorScheme.surfaceContainerHighest,
-            border: InputBorder.none,
-            enabledBorder: InputBorder.none,
-            focusedBorder: InputBorder.none,
           ),
         ),
         const SizedBox(height: 12),
         TextField(
           controller: registrationController,
           textInputAction: TextInputAction.done,
-          decoration: InputDecoration(
-            labelText: 'Matrícula (opcional)',
-            filled: true,
-            fillColor: Theme.of(context).colorScheme.surfaceContainerHighest,
-            border: InputBorder.none,
-            enabledBorder: InputBorder.none,
-            focusedBorder: InputBorder.none,
-          ),
+          decoration: InputDecoration(labelText: 'Matrícula (opcional)'),
         ),
         const SizedBox(height: 28),
         FilledButton(onPressed: onContinue, child: const Text('Continuar')),
@@ -501,17 +547,18 @@ class _ProviderReview extends StatelessWidget {
         step: _ProviderStep.availability,
       ),
       (label: 'Experiencia', value: experience, step: _ProviderStep.experience),
-      (label: 'Precio por hora', value: r'$ ' + price, step: _ProviderStep.price),
+      (
+        label: 'Precio por hora',
+        value: r'$ ' + price,
+        step: _ProviderStep.price,
+      ),
     ];
     if (registration.isNotEmpty) {
-      rows.insert(
-        6,
-        (
-          label: 'Matrícula declarada',
-          value: registration,
-          step: _ProviderStep.experience,
-        ),
-      );
+      rows.insert(6, (
+        label: 'Matrícula declarada',
+        value: registration,
+        step: _ProviderStep.experience,
+      ));
     }
 
     return Column(
@@ -521,9 +568,9 @@ class _ProviderReview extends StatelessWidget {
           header: true,
           child: Text(
             'Revisá tu borrador',
-            style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-              fontWeight: FontWeight.w900,
-            ),
+            style: Theme.of(
+              context,
+            ).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w900),
           ),
         ),
         const SizedBox(height: 8),

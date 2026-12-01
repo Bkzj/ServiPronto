@@ -13,7 +13,7 @@ async function bootstrap() {
   app.use(helmet());
   app.enableShutdownHooks();
   app.setGlobalPrefix('api/v1');
-  app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
+  app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
   app.enableCors({
     origin: config.getOrThrow<string>('CORS_ORIGINS').split(',').map((origin) => origin.trim()),
     credentials: true,

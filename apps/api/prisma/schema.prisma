@@ -29,6 +29,8 @@ model AdminAccount {
   createdAt       DateTime                 @default(now()) @map("created_at")
   updatedAt       DateTime                 @updatedAt @map("updated_at")
   reviewDecisions ProviderReviewDecision[]
+  opportunityAuthorizationEvents CategoryOpportunityAuthorizationEvent[]
+  categoryAvailabilityEvents CategoryAvailabilityEvent[]
 
   @@map("admin_accounts")
 }
@@ -45,6 +47,7 @@ enum PhoneVerificationPurpose {
 }
 
 model AppIdentity {
+  registeringProvider Boolean @default(false) @map("registering_provider")
   id              String                       @id @default(uuid()) @db.Uuid
   email           String                       @unique @db.VarChar(254)
   passwordHash    String                       @map("password_hash") @db.VarChar(255)
@@ -86,8 +89,27 @@ model ClientAccount {
   createdAt  DateTime    @default(now()) @map("created_at")
   updatedAt  DateTime    @updatedAt @map("updated_at")
   identity   AppIdentity @relation(fields: [identityId], references: [id], onDelete: Restrict)
+  requests   ServiceRequest[]
+  requestEvents ServiceRequestEvent[]
+  savedAddresses SavedAddress[]
+  providerFavorites ProviderFavorite[]
 
   @@map("client_accounts")
+}
+
+model SavedAddress {
+  id           String        @id @default(uuid()) @db.Uuid
+  clientId     String        @map("client_id") @db.Uuid
+  label        String        @db.VarChar(80)
+  street       String        @db.VarChar(120)
+  number       String        @db.VarChar(120)
+  city         String        @db.VarChar(120)
+  instructions String?       @db.VarChar(500)
+  createdAt    DateTime      @default(now()) @map("created_at")
+  client       ClientAccount @relation(fields: [clientId], references: [id], onDelete: Restrict)
+
+  @@index([clientId, createdAt])
+  @@map("saved_addresses")
 }
 
 enum ProviderAccountStatus {
@@ -123,9 +145,23 @@ model ProviderAccount {
   initialCategory     ServiceCategory?         @relation(fields: [initialCategoryId], references: [id], onDelete: Restrict)
   presentations       ProviderPresentation[]
   reviewDecisions     ProviderReviewDecision[]
+  favorites           ProviderFavorite[]
+  interests           ProviderInterest[]
 
   @@index([status, submittedAt])
   @@map("provider_accounts")
+}
+
+model ProviderFavorite {
+  clientId  String          @map("client_id") @db.Uuid
+  providerId String         @map("provider_id") @db.Uuid
+  createdAt DateTime        @default(now()) @map("created_at")
+  client    ClientAccount   @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  provider  ProviderAccount @relation(fields: [providerId], references: [id], onDelete: Restrict)
+
+  @@id([clientId, providerId])
+  @@index([clientId, createdAt, providerId])
+  @@map("provider_favorites")
 }
 
 model ProviderPresentation {
@@ -182,10 +218,135 @@ model ServiceCategory {
   name             String                 @db.VarChar(120)
   slug             String                 @unique @db.VarChar(120)
   enabled          Boolean                @default(false)
+  opportunitiesEnabled Boolean            @default(false) @map("opportunities_enabled")
   createdAt        DateTime               @default(now()) @map("created_at")
   updatedAt        DateTime               @updatedAt @map("updated_at")
   initialProviders ProviderAccount[]
+  availabilityEvents CategoryAvailabilityEvent[]
+  opportunityAuthorizationEvents CategoryOpportunityAuthorizationEvent[]
   presentations    ProviderPresentation[]
+  requests         ServiceRequest[]
 
   @@map("service_categories")
+}
+
+model CategoryOpportunityAuthorizationEvent {
+  id String @id @default(uuid()) @db.Uuid
+  categoryId String @map("category_id") @db.Uuid
+  adminId String @map("admin_id") @db.Uuid
+  previousEnabled Boolean @map("previous_enabled")
+  enabled Boolean
+  reason String? @db.VarChar(500)
+  createdAt DateTime @default(now()) @map("created_at")
+  category ServiceCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  admin AdminAccount @relation(fields: [adminId], references: [id], onDelete: Restrict)
+  @@index([categoryId, createdAt])
+  @@map("category_opportunity_authorization_events")
+}
+
+model CategoryAvailabilityEvent {
+  id String @id @default(uuid()) @db.Uuid
+  categoryId String @map("category_id") @db.Uuid
+  adminId String @map("admin_id") @db.Uuid
+  previousEnabled Boolean @map("previous_enabled")
+  enabled Boolean
+  reason String? @db.VarChar(500)
+  createdAt DateTime @default(now()) @map("created_at")
+  category ServiceCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  admin AdminAccount @relation(fields: [adminId], references: [id], onDelete: Restrict)
+  @@index([categoryId, createdAt])
+  @@map("category_availability_events")
+}
+
+enum RequestTiming {
+  URGENT
+  SCHEDULED
+}
+enum RequestModality {
+  AT_HOME
+  ONLINE
+}
+enum ServiceRequestStatus {
+  SUBMITTED
+  WITHDRAWN
+}
+
+model ServiceRequest {
+  id                String @id @default(uuid()) @db.Uuid
+  clientId          String @map("client_id") @db.Uuid
+  categoryId        String @map("category_id") @db.Uuid
+  status            ServiceRequestStatus @default(SUBMITTED)
+  description       String @db.VarChar(2000)
+  timing            RequestTiming
+  modality          RequestModality
+  scheduledStart    DateTime? @map("scheduled_start")
+  scheduledEnd      DateTime? @map("scheduled_end")
+  timeZone          String? @map("time_zone") @db.VarChar(100)
+  address           Json?
+  arrivalInstructions String? @map("arrival_instructions") @db.VarChar(500)
+  recipientName     String? @map("recipient_name") @db.VarChar(120)
+  recipientContact  String? @map("recipient_contact") @db.VarChar(120)
+  idempotencyKey    String @map("idempotency_key") @db.Uuid
+  requestHash       String @map("request_hash") @db.VarChar(64)
+  createdAt         DateTime @default(now()) @map("created_at")
+  withdrawnAt       DateTime? @map("withdrawn_at")
+  published          Boolean @default(false)
+  consentVersion     String? @map("consent_version") @db.VarChar(40)
+  consentAt          DateTime? @map("consent_at")
+  client            ClientAccount @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  category          ServiceCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  events            ServiceRequestEvent[]
+  publicationEvents  RequestPublicationEvent[]
+  interests          ProviderInterest[]
+  @@unique([clientId, idempotencyKey])
+  @@unique([id, clientId])
+  @@index([clientId, createdAt, id])
+  @@map("service_requests")
+}
+
+model ProviderInterest {
+  id         String @id @default(uuid()) @db.Uuid
+  requestId  String @map("request_id") @db.Uuid
+  providerId String @map("provider_id") @db.Uuid
+  createdAt  DateTime @default(now()) @map("created_at")
+  request    ServiceRequest @relation(fields: [requestId], references: [id], onDelete: Restrict)
+  provider   ProviderAccount @relation(fields: [providerId], references: [id], onDelete: Restrict)
+  selection  ProviderSelection?
+  @@unique([requestId, providerId])
+  @@map("provider_interests")
+}
+
+model ProviderSelection {
+  requestId  String @id @map("request_id") @db.Uuid
+  providerId String @map("provider_id") @db.Uuid
+  selectedAt DateTime @default(now()) @map("selected_at")
+  interest   ProviderInterest @relation(fields: [requestId, providerId], references: [requestId, providerId], onDelete: Restrict)
+  @@unique([requestId, providerId])
+  @@index([providerId, selectedAt, requestId])
+  @@map("provider_selections")
+}
+
+model RequestPublicationEvent {
+  id        String @id @default(uuid()) @db.Uuid
+  sequence  BigInt @default(autoincrement()) @unique
+  requestId String @map("request_id") @db.Uuid
+  clientId  String @map("client_id") @db.Uuid
+  kind      String @db.VarChar(12)
+  version   String @db.VarChar(40)
+  createdAt DateTime @default(now()) @map("created_at")
+  request   ServiceRequest @relation(fields: [requestId, clientId], references: [id, clientId], onDelete: Restrict)
+  @@index([requestId, createdAt])
+  @@map("request_publication_events")
+}
+
+model ServiceRequestEvent {
+  id        String @id @default(uuid()) @db.Uuid
+  requestId String @map("request_id") @db.Uuid
+  actorId   String @map("actor_id") @db.Uuid
+  type      String @db.VarChar(30)
+  createdAt DateTime @default(now()) @map("created_at")
+  request   ServiceRequest @relation(fields: [requestId, actorId], references: [id, clientId], onDelete: Restrict)
+  actor     ClientAccount @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  @@unique([requestId, type])
+  @@map("service_request_events")
 }

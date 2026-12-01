@@ -22,3 +22,13 @@ Este mapa divide la interfaz en recorridos pequeños. Cada bloque se puede dise�
 - Texto corto: un título y, solo si destraba una acción, una línea de apoyo.
 - Tema sistema, claro y oscuro; contraste, texto grande, lector de pantalla, objetivos táctiles y movimiento reducido son requisitos de cada corte.
 - Jorge acompaña pero nunca reemplaza el recorrido manual ni afirma acciones no ejecutadas.
+
+## Estado de la especificación 006
+
+La base visual local está implementada: entrada desde categoría o proveedor preferido, descripción, adjunto opcional con carga, error, reintento y descarte locales, datos puntuales de Mudanzas y Clases, momento, modalidad, dirección o contratación familiar, revisión editable, descarte y recuperación dentro de la misma sesión. Se verificó además en modo oscuro, texto al 200% y movimiento reducido.
+
+Enviar el formulario solo confirma la intención del usuario en la interfaz. No crea una solicitud remota, no busca ni asigna proveedor, no abre chat, no confirma visita, no calcula precio y no cobra.
+
+## Estado de la especificación 007
+
+Actividad y agenda se encuentran implementadas como contenido local de demostración: secciones de Cliente, agenda diaria de Proveedor, día libre, detalle compartido adaptado por rol, reprogramación pendiente y estados visuales de vacío, carga, error, contenido desactualizado u horario a confirmar. No representan trabajos persistidos, cambios de agenda, notificaciones, chat, códigos ni pagos reales.

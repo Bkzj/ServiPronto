@@ -9,7 +9,7 @@ describe('Contrato HTTP de alta y revisión inicial', () => {
 
   const api = () => request(fixture.app.getHttpServer());
   const sessionToken = (email = 'perfil@servipronto.test') =>
-    new JwtService({ secret }).sign({ sub: 'identity-fixture', email, role: 'APP' });
+    new JwtService({ secret }).sign({ sub: 'identity-fixture', email, role: 'APP' }, { expiresIn: '1h' });
   const expectErrorResponse = (response: { status: number; body: Record<string, unknown> }, status: number) => {
     expect(response.status).toBe(status);
     expect(Object.keys(response.body).sort()).toEqual(['error', 'message', 'statusCode']);
@@ -26,13 +26,11 @@ describe('Contrato HTTP de alta y revisión inicial', () => {
   };
 
   const clientDraft = {
-    firstName: 'Ana', lastName: 'Pérez', phone: clientPhone,
-    email: 'perfil@servipronto.test', birthDate: '1988-05-14',
+    firstName: 'Ana', lastName: 'Pérez', birthDate: '1988-05-14',
     address: { street: 'Belgrano', number: '456', city: 'Tandil' },
   };
   const providerDraft = {
-    firstName: 'Ana', lastName: 'Pérez', phone: clientPhone,
-    email: 'perfil@servipronto.test', categoryId: 'plomeria',
+    firstName: 'Ana', lastName: 'Pérez', categoryId: '7b811fec-d0fa-4fa3-b146-e3fdca911f3d',
     tasks: ['Reparación de pérdidas'], modality: 'AT_HOME',
     coverage: { city: 'Tandil' }, availability: 'PROGRAMMED',
     experience: 'Cinco años de trabajos domiciliarios',
@@ -163,8 +161,10 @@ describe('Contrato HTTP de alta y revisión inicial', () => {
   it('permite al administrador ver la cola de presentaciones', async () => {
     const adminLogin = await api().post('/api/v1/auth/login').send({ email: 'admin@servipronto.test', password: 'Admin-contract-2026!' });
     expect(adminLogin.status).toBe(HttpStatus.OK);
+    expect(adminLogin.headers['cache-control']).toBe('no-store');
     const response = await api().get('/api/v1/admin/provider-reviews').set('Authorization', `Bearer ${adminLogin.body.accessToken}`);
     expect(response.status).toBe(HttpStatus.OK);
+    expect(response.headers['cache-control']).toBe('no-store');
     expect(response.body).toEqual(expect.objectContaining({ providers: expect.any(Array) }));
   });
 
@@ -176,9 +176,13 @@ describe('Contrato HTTP de alta y revisión inicial', () => {
     expect(submitted.status).toBe(HttpStatus.OK);
     const adminLogin = await api().post('/api/v1/auth/login').send({ email: 'admin@servipronto.test', password: 'Admin-contract-2026!' });
     expect(adminLogin.status).toBe(HttpStatus.OK);
+    const stale = await api().post(`/api/v1/admin/provider-reviews/${draft.body.id}/decision`)
+      .set('Authorization', `Bearer ${adminLogin.body.accessToken}`)
+      .send({ status: 'APPROVED', presentationVersion: submitted.body.presentationVersion + 1 });
+    expect(stale.status).toBe(HttpStatus.CONFLICT);
     const decision = await api().post(`/api/v1/admin/provider-reviews/${draft.body.id}/decision`)
       .set('Authorization', `Bearer ${adminLogin.body.accessToken}`)
-      .send({ decision: 'APPROVED' });
+      .send({ status: 'APPROVED', presentationVersion: submitted.body.presentationVersion });
     expect(decision.status).toBe(HttpStatus.OK);
     expect(decision.body).toEqual(expect.objectContaining({ providerId: draft.body.id, status: 'APPROVED' }));
   });
@@ -192,7 +196,7 @@ describe('Contrato HTTP de alta y revisión inicial', () => {
   it('impide resolver una revisión con una sesión de aplicación', async () => {
     const appToken = sessionToken();
     const decision = await api().post(`/api/v1/admin/provider-reviews/${providerId}/decision`)
-      .set('Authorization', `Bearer ${appToken}`).send({ decision: 'APPROVED' });
+      .set('Authorization', `Bearer ${appToken}`).send({ status: 'APPROVED' });
     expectErrorResponse(decision, HttpStatus.UNAUTHORIZED);
   });
 
@@ -219,7 +223,7 @@ describe('Contrato HTTP de alta y revisión inicial', () => {
     expect(adminLogin.status).toBe(HttpStatus.OK);
     const response = await api().post(`/api/v1/admin/provider-reviews/${draft.body.id}/decision`)
       .set('Authorization', `Bearer ${adminLogin.body.accessToken}`)
-      .send({ decision, reason: '   ' });
+      .send({ status: decision, presentationVersion: submitted.body.presentationVersion, reason: '   ' });
     expectErrorResponse(response, HttpStatus.BAD_REQUEST);
   });
 });

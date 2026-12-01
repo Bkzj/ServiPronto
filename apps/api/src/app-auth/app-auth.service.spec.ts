@@ -29,6 +29,35 @@ describe('AppAuthService', () => {
 
   beforeEach(() => vi.clearAllMocks());
 
+  it('solicita un desafío al teléfono de la cuenta activa antes de emitir sesión social', async () => {
+    appIdentity.findUnique.mockResolvedValue({ id: 'cliente', status: 'ACTIVE', phone: '+5492494000000' });
+    phoneVerificationChallenge.create.mockResolvedValue({ id: 'challenge', expiresAt: new Date() });
+    await expect(service.beginSocialSession('cliente@example.test')).resolves.toHaveProperty('challengeId', 'challenge');
+    expect(deliver).toHaveBeenCalledWith(expect.objectContaining({ purpose: 'SESSION', phone: '+5492494000000' }));
+    expect(signAsync).not.toHaveBeenCalled();
+  });
+
+  it.each([{ status: 'SUSPENDED' }, { status: 'PENDING_PHONE_VERIFICATION' }])
+  ('impide el ingreso social de una cuenta inactiva o ausente', async (identity) => {
+    appIdentity.findUnique.mockResolvedValue(identity);
+    await expect(service.beginSocialSession('cliente@example.test')).rejects.toBeInstanceOf(UnauthorizedException);
+    expect(deliver).not.toHaveBeenCalled();
+    expect(appIdentity.create).not.toHaveBeenCalled();
+  });
+
+  it('solicita datos de alta antes de crear una cuenta social nueva', async () => {
+    appIdentity.findUnique.mockResolvedValue(null);
+    expect(await service.beginSocialSession('nuevo@example.test')).toEqual({ registrationRequired: true });
+    expect(appIdentity.create).not.toHaveBeenCalled();
+    appIdentity.create.mockResolvedValue({ id: 'nuevo', phone: '+5492494000000' });
+    phoneVerificationChallenge.create.mockResolvedValue({ id: 'challenge', expiresAt: new Date() });
+    await service.beginSocialRegistration('nuevo@example.test', '+5492494000000', 'PROVIDER');
+    expect(appIdentity.create).toHaveBeenCalledWith({ data: expect.objectContaining({
+      passwordHash: 'social-only', registeringProvider: true, status: 'PENDING_PHONE_VERIFICATION',
+    }) });
+    expect(signAsync).not.toHaveBeenCalled();
+  });
+
   it('inicia un registro pendiente, normaliza el correo y entrega un código sin exponerlo en la respuesta', async () => {
     appIdentity.findUnique.mockResolvedValue(null);
     appIdentity.create.mockResolvedValue({ id: 'identity-1', email: 'cliente@example.com', phone: '+5492494000000' });

@@ -1,0 +1,9 @@
+# Plan: oportunidades e interés
+
+Mantener monolito modular NestJS/Prisma/PostgreSQL y guardia APP. Agregar consentimiento versionado a solicitudes y entidad de interés con unicidad `(requestId, providerId)`, marcas de fecha y eventos mínimos. La persistencia nunca acepta estado, propietario o aprobación desde el cuerpo. Crear migraciones aditivas con valores de publicación privada por defecto para todas las filas existentes.
+
+Separar `OpportunityPolicy` pura (categoría, modalidad, normalización de ciudad y cobertura declarada) de consultas repositorio/servicio y DTOs públicos. No devolver descripción libre ni campos personales. El interés y retiro deben bloquear la fila de solicitud en orden consistente y revalidar permiso y estado en transacción; la suspensión y cambio de categoría deben participar en una estrategia de concurrencia verificable sobre PostgreSQL. Resolver deadlocks/serialización con reintentos acotados y respuesta 409 recuperable. No asegurar concurrencia únicamente con datos simulados.
+
+La publicación requiere endpoint autenticado propio, cuerpo de confirmación explícita y versión de texto informativo acordada por producto; persistir el evento en la misma transacción que activa visibilidad. El retiro 015 deberá rechazar cuando existan intereses y actualizar su especificación/contrato con esa nueva precondición. Hasta entonces, 015 no se conecta a este módulo. Cliente solo ve perfiles a través del DTO público implementado por 013 y filtrado por estado actual; si 013 no existe o no protege campos sensibles, bloquear este corte.
+
+Pruebas de servicios, HTTP, migración y PostgreSQL real incluyen consentimiento privado por defecto, fuga de datos, doble interés, interés/retiro simultáneos y cambio de aprobación concurrente. No iniciar servicios externos ni costos.
